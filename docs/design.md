@@ -84,6 +84,7 @@ Taken while building it (2026-11-18):
 | Message key          | HKDF-SHA256 (RFC 5869): ikm = data key, salt = 128-bit key modifier, info = purposes  |
 | Purposes in the info | `leyyo.protect.v1`, then every purpose as a 4-byte length and its UTF-8 bytes         |
 | Text form            | base64url without padding (RFC 4648 section 5), safe in cookies, URLs and headers     |
+| Signature            | HMAC-SHA256 (RFC 2104) under an HKDF-SHA256 key of the data key and the purposes      |
 | Master key           | 256 bits from `PROTECT_MASTER_KEYS`; wraps data keys with AES-256-GCM                 |
 | Master key id        | 8 bytes of HKDF-SHA256 of the master key (`leyyo.protect.v1.master-id`), base64url    |
 | Wrapped key binding  | additional data `leyyo.protect.key.v1\|<id>\|<createdAt>\|<activatesAt>\|<expiresAt>` |
@@ -104,6 +105,28 @@ plaintext = flags (1) | [end, 8 bytes, ms since the epoch, big-endian, when flag
 - The end of a time-limited payload is inside the ciphertext: hidden and authenticated.
 - The overhead is 50 bytes (51 + 8 with an end), about 67 characters of base64url.
 - The key id lets a payload find its key after any number of rotations.
+
+### Signatures (version 1, added 2026-11-18)
+
+For values that must stay readable, such as the path and query of a signed link of
+leyyo/server-mono, `Protector.sign(data, { ttlMs | expiresAt })` and `verify(data, signature)`:
+
+```
+version (1, 0x81) | key id (4, big-endian) | flags (1) | [end (8), when flags = 1] | mac (32)
+mac = HMAC-SHA256(HKDF-SHA256(ikm = data key, no salt, info = leyyo.protect.v1.mac + purposes),
+                  header | data)
+```
+
+- A MAC, not a payload: the data travels next to the signature, so it is not repeated (51
+  characters, 62 with an end). The header is under the MAC, so the key id and the end cannot be
+  changed.
+- The MAC key differs from every message key: another info (`.mac` after `leyyo.protect.v1`,
+  where a purpose's length starts with a zero byte) and no salt. A signature is deterministic for
+  the same key, data and end; nothing secret depends on a nonce.
+- The version byte has its high bit set, so a signature is never read as a payload or the other
+  way round (both fail as `ProtectedPayloadInvalidError`).
+- The errors are those of `unprotect`, in the same order: invalid (MAC), unknown key, revoked key,
+  expired. The MAC is compared in constant time.
 
 ## 6. Rotation
 

@@ -428,3 +428,150 @@ describe('[1.5] the host', () => {
     }
   });
 });
+
+describe('[1.6] signatures', () => {
+  const LINK = '/v1/newsletters/unsubscribe?email=ayla.demir%40velo.example&list=weekly';
+
+  test('[1.6.1] a text keeps readable and its signature holds', async () => {
+    await ready();
+    const links = dataProtection.forPurpose('velo.notification.unsubscribe-link');
+    const signature = links.sign(LINK);
+    assert.match(signature, /^[A-Za-z0-9_-]{51}$/);
+    assert.equal(links.sign(LINK), signature, 'the same key, text and end give the same signature');
+    assert.doesNotThrow(() => {
+      links.verify(LINK, signature);
+    });
+  });
+
+  test('[1.6.2] another text, another purpose, a changed or foreign signature is invalid', async () => {
+    await ready();
+    const links = dataProtection.forPurpose('velo.notification.unsubscribe-link');
+    const signature = links.sign(LINK);
+    const bytes = Buffer.from(signature, 'base64url');
+    const changed = Buffer.from(bytes);
+    changed[20] = (changed[20] ?? 0) ^ 1;
+    const cases: [string, () => void][] = [
+      [
+        'another text',
+        () => {
+          links.verify(`${LINK}&list=all`, signature);
+        },
+      ],
+      [
+        'another purpose',
+        () => {
+          dataProtection.forPurpose('velo.account.reset-link').verify(LINK, signature);
+        },
+      ],
+      [
+        'a nested purpose',
+        () => {
+          links.forPurpose('x').verify(LINK, signature);
+        },
+      ],
+      [
+        'a changed MAC',
+        () => {
+          links.verify(LINK, changed.toString('base64url'));
+        },
+      ],
+      [
+        'a cut signature',
+        () => {
+          links.verify(LINK, signature.slice(0, 40));
+        },
+      ],
+      [
+        'not base64url',
+        () => {
+          links.verify(LINK, `${signature.slice(1)}=`);
+        },
+      ],
+      [
+        'a protected payload',
+        () => {
+          links.verify(LINK, links.protect(LINK));
+        },
+      ],
+      [
+        'empty',
+        () => {
+          links.verify(LINK, '');
+        },
+      ],
+    ];
+    for (const [name, run] of cases) {
+      assert.ok(testTool.errorOf(run) instanceof ProtectedPayloadInvalidError, name);
+    }
+    // A protector of the same purpose cannot read a signature as a payload either.
+    assert.ok(
+      testTool.errorOf(() => links.unprotect(signature)) instanceof ProtectedPayloadInvalidError,
+    );
+  });
+
+  test('[1.6.3] a signature with an end is refused after it, and its end cannot be moved', async () => {
+    await ready();
+    const links = dataProtection.forPurpose('velo.account.verify-email');
+    const signature = links.sign(LINK, { ttlMs: 60_000 });
+    assert.match(signature, /^[A-Za-z0-9_-]{62}$/);
+    vi.setSystemTime(START + 59_999);
+    links.verify(LINK, signature);
+    const later = Buffer.from(signature, 'base64url');
+    later.writeBigUInt64BE(BigInt(START + DAY), 6);
+    assert.ok(
+      testTool.errorOf(() => {
+        links.verify(LINK, later.toString('base64url'));
+      }) instanceof ProtectedPayloadInvalidError,
+    );
+    vi.setSystemTime(START + 60_000);
+    const error = testTool.errorOf(() => {
+      links.verify(LINK, signature);
+    });
+    assert.ok(error instanceof ProtectedPayloadExpiredError);
+    assert.equal(error.params['expiredAt'], new Date(START + 60_000).toISOString());
+    const fixed = links.sign(LINK, { expiresAt: new Date(START + DAY) });
+    links.verify(LINK, fixed);
+    assert.equal(
+      testTool.codeOf(() => links.sign(LINK, { ttlMs: 0 })),
+      'leyyo.protect.invalid-expiry',
+    );
+  });
+
+  test('[1.6.4] a signature of an older key holds after rotation, not after its revocation', async () => {
+    await ready();
+    const links = dataProtection.forPurpose('t');
+    const signature = links.sign(LINK);
+    await keyRing.create({ activatesAt: new Date(START) });
+    assert.equal(defaultId(), 2);
+    assert.notEqual(links.sign(LINK), signature);
+    links.verify(LINK, signature);
+    await keyRing.revoke(1);
+    const error = testTool.errorOf(() => {
+      links.verify(LINK, signature);
+    });
+    assert.ok(error instanceof ProtectionKeyRevokedError);
+    assert.equal(error.params['keyId'], 1);
+    const unknown = Buffer.from(signature, 'base64url');
+    unknown.writeUInt32BE(9, 1);
+    assert.ok(
+      testTool.errorOf(() => {
+        links.verify(LINK, unknown.toString('base64url'));
+      }) instanceof ProtectionKeyNotFoundError,
+    );
+  });
+
+  test('[1.6.5] nothing is signed or checked before the ring is loaded', () => {
+    dataProtection.configure({ store: new MemoryKeyStore() });
+    const links = dataProtection.forPurpose('t');
+    assert.equal(
+      testTool.codeOf(() => links.sign(LINK)),
+      'leyyo.protect.not-ready',
+    );
+    assert.equal(
+      testTool.codeOf(() => {
+        links.verify(LINK, 'x');
+      }),
+      'leyyo.protect.not-ready',
+    );
+  });
+});

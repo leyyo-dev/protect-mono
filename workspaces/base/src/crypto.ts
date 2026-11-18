@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 
 /** The version byte of a payload of this format. */
 const PAYLOAD_VERSION = 1;
@@ -11,6 +18,25 @@ const TAG = 16;
 const KEY_BYTES = 32;
 /** The flag of a payload with an end, in the first byte of its plaintext. */
 const HAS_EXPIRY = 1;
+/**
+ * The version byte of a signature; its high bit keeps it apart from a payload's version, so one
+ * is never read as the other.
+ */
+const SIGNATURE_VERSION = 0x81;
+/** Bytes of the header of a signature without an end: version (1), key id (4), flags (1). */
+const SIGNATURE_HEADER = 6;
+/** Bytes of an HMAC-SHA256. */
+const MAC = 32;
+
+/** A signature taken apart, before its MAC is checked. */
+interface SignatureParts {
+  readonly keyId: number;
+  /** The end of the signature, in milliseconds since the epoch; none for one without an end. */
+  readonly expiresAt?: number;
+  /** The authenticated header: version, key id, flags and the end. */
+  readonly header: Buffer;
+  readonly mac: Buffer;
+}
 
 /** A payload taken apart; `undefined` fields only when it could not be read. */
 interface OpenedPayload {
@@ -150,20 +176,95 @@ class ProtectCrypto {
     ).toString('base64url');
   }
 
+  /**
+   * Signs `data` for the purposes with the data key `key` of the id `keyId`: HMAC-SHA256 under a
+   * key derived with HKDF-SHA256 from the data key and the purposes (info `leyyo.protect.v1.mac`
+   * and every purpose with its length; no salt, so the same key and purposes give the same MAC
+   * key). A signature (version 1) is, in bytes:
+   * `version (1, 0x81) | key id (4, big-endian) | flags (1) | [end (8, ms, big-endian)] | mac (32)`;
+   * the MAC covers the header and the data, so neither the key id nor the end can be changed.
+   * @see RFC 2104
+   * @see RFC 5869
+   */
+  sign(
+    key: Buffer,
+    keyId: number,
+    purposes: readonly string[],
+    data: Uint8Array,
+    expiresAt?: number,
+  ): Buffer {
+    const header = Buffer.alloc(SIGNATURE_HEADER + (expiresAt === undefined ? 0 : 8));
+    header.writeUInt8(SIGNATURE_VERSION, 0);
+    header.writeUInt32BE(keyId, 1);
+    if (expiresAt !== undefined) {
+      header.writeUInt8(HAS_EXPIRY, 5);
+      header.writeBigUInt64BE(BigInt(expiresAt), SIGNATURE_HEADER);
+    }
+    return Buffer.concat([header, this._mac(key, purposes, header, data)]);
+  }
+
+  /** A signature taken apart; `undefined` when it is not a signature of this format. */
+  signatureOf(signature: Uint8Array): SignatureParts | undefined {
+    const bytes = Buffer.from(signature.buffer, signature.byteOffset, signature.length);
+    if (bytes.length < SIGNATURE_HEADER + MAC || bytes[0] !== SIGNATURE_VERSION) {
+      return undefined;
+    }
+    const flags = bytes.readUInt8(5);
+    const size = SIGNATURE_HEADER + (flags === HAS_EXPIRY ? 8 : 0);
+    if ((flags !== 0 && flags !== HAS_EXPIRY) || bytes.length !== size + MAC) {
+      return undefined;
+    }
+    const keyId = bytes.readUInt32BE(1);
+    const header = bytes.subarray(0, size);
+    const mac = bytes.subarray(size);
+    return flags === HAS_EXPIRY
+      ? { keyId, expiresAt: Number(bytes.readBigUInt64BE(SIGNATURE_HEADER)), header, mac }
+      : { keyId, header, mac };
+  }
+
+  /** Whether the MAC of a signature taken apart holds for `data`, compared in constant time. */
+  isAuthentic(
+    key: Buffer,
+    purposes: readonly string[],
+    parts: SignatureParts,
+    data: Uint8Array,
+  ): boolean {
+    return timingSafeEqual(this._mac(key, purposes, parts.header, data), parts.mac);
+  }
+
   /** A new random data key. */
   newKey(): Buffer {
     return randomBytes(KEY_BYTES);
   }
 
   private _messageKey(key: Buffer, modifier: Buffer, purposes: readonly string[]): Buffer {
-    const parts: Buffer[] = [Buffer.from('leyyo.protect.v1', 'utf8')];
+    return Buffer.from(
+      hkdfSync('sha256', key, modifier, this._info('leyyo.protect.v1', purposes), KEY_BYTES),
+    );
+  }
+
+  /** The HMAC-SHA256 of the header and the data, under the MAC key of the purposes. */
+  private _mac(key: Buffer, purposes: readonly string[], header: Buffer, data: Uint8Array): Buffer {
+    const macKey = Buffer.from(
+      hkdfSync('sha256', key, Buffer.alloc(0), this._info('leyyo.protect.v1.mac', purposes), MAC),
+    );
+    return createHmac('sha256', macKey).update(header).update(data).digest();
+  }
+
+  /**
+   * The HKDF info of a use and its purposes: the use, then every purpose as a 4-byte length and
+   * its UTF-8 bytes. A purpose's length starts with a zero byte (at most 1024 bytes), so the info
+   * of `leyyo.protect.v1` never equals that of `leyyo.protect.v1.mac`.
+   */
+  private _info(use: string, purposes: readonly string[]): Buffer {
+    const parts: Buffer[] = [Buffer.from(use, 'utf8')];
     for (const purpose of purposes) {
       const text = Buffer.from(purpose, 'utf8');
       const length = Buffer.alloc(4);
       length.writeUInt32BE(text.length, 0);
       parts.push(length, text);
     }
-    return Buffer.from(hkdfSync('sha256', key, modifier, Buffer.concat(parts), KEY_BYTES));
+    return Buffer.concat(parts);
   }
 }
 

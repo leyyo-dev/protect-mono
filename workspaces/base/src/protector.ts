@@ -57,6 +57,25 @@ export interface Protector {
    * @throws {ProtectedPayloadInvalidError} like `unprotect`.
    */
   unprotectBytes(payload: Uint8Array): Buffer;
+  /**
+   * A signature of a text that stays readable (a link's path and query): an HMAC-SHA256 of the
+   * text with a key derived from the default key of the ring and the purposes, with the key id
+   * and the end (`ttlMs`, `expiresAt`) authenticated in it; base64url (no padding), 51 characters
+   * without an end and 62 with one. Unlike `protect`, the text is not in the signature: the caller
+   * sends both, and `verify` takes both.
+   * @throws {DeveloperError} like `protect`.
+   * @see RFC 2104
+   */
+  sign(data: string, options?: ProtectOptions): string;
+  /**
+   * Checks a signature made by `sign` of the same purposes for `data`; returns nothing when it
+   * holds.
+   * @throws {ProtectedPayloadInvalidError} not a signature, changed, of another text or another
+   * purpose; {ProtectedPayloadExpiredError} after its end; {ProtectionKeyNotFoundError} its key is
+   * not in the ring (a reload starts in the background); {ProtectionKeyRevokedError} its key was
+   * revoked; {DeveloperError} `leyyo.protect.not-ready`.
+   */
+  verify(data: string, signature: string): void;
 }
 
 /** A protector of a chain of purposes. */
@@ -117,6 +136,45 @@ class ProtectorImpl implements Protector {
       });
     }
     return opened.data;
+  }
+
+  sign(data: string, options: ProtectOptions = {}): string {
+    protectorTool.checkReady();
+    const expiresAt = this._expiryOf(options);
+    const key = ringAccess.current();
+    if (key === undefined) {
+      throw new ProtectionKeyNotFoundError({ purpose: this._label() });
+    }
+    return protectCrypto
+      .sign(key.material, key.id, this.purposes, Buffer.from(data, 'utf8'), expiresAt)
+      .toString('base64url');
+  }
+
+  verify(data: string, signature: string): void {
+    protectorTool.checkReady();
+    const purpose = this._label();
+    const parts = PAYLOAD_TEXT.test(signature)
+      ? protectCrypto.signatureOf(Buffer.from(signature, 'base64url'))
+      : undefined;
+    if (parts === undefined) {
+      throw new ProtectedPayloadInvalidError({ purpose });
+    }
+    const key = ringAccess.find(parts.keyId);
+    if (key === undefined) {
+      throw new ProtectionKeyNotFoundError({ purpose, keyId: parts.keyId });
+    }
+    if (!protectCrypto.isAuthentic(key.material, this.purposes, parts, Buffer.from(data, 'utf8'))) {
+      throw new ProtectedPayloadInvalidError({ purpose });
+    }
+    if (key.isRevoked) {
+      throw new ProtectionKeyRevokedError({ purpose, keyId: parts.keyId });
+    }
+    if (parts.expiresAt !== undefined && parts.expiresAt <= Date.now()) {
+      throw new ProtectedPayloadExpiredError({
+        purpose,
+        expiredAt: new Date(parts.expiresAt).toISOString(),
+      });
+    }
   }
 
   /** The purposes as one text, for errors. */
