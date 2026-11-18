@@ -1,0 +1,125 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                             ░██                        ░██
+                             ░██                        ░██
+░████████ ░██░████░███████░████████░███████  ░███████░████████
+░██    ░██░███   ░██    ░██  ░██  ░██    ░██░██    ░██  ░██
+░██    ░██░██    ░██    ░██  ░██  ░█████████░██         ░██
+░███   ░██░██    ░██    ░██  ░██  ░██       ░██    ░██  ░██
+░██░█████ ░██     ░███████    ░████░███████  ░███████    ░████
+░██
+░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 data-protection
+🟩 encryption
+🟩 key-ring
+🟩 aes-gcm
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/protect
+
+Data protection, like the ASP.NET Core Data Protection API: a protector of a purpose encrypts and
+authenticates a value (AES-256-GCM, a key per message derived with HKDF-SHA256), and only a
+protector of the same purposes reads it back. The keys form a ring that rotates (90 days), kept in
+a store shared by every pod and wrapped there by master keys from the secrets of the deployment.
+
+## Install
+
+```sh
+npm i @leyyo/protect @leyyo/core
+npm i @leyyo/protect-entity @leyyo/entity # the keys in the application's entity store
+```
+
+## Set up
+
+```sh
+PROTECT_MASTER_KEYS=$(openssl rand -base64 32)   # newest first, separated by ;
+```
+
+```ts
+import { dataProtection } from '@leyyo/protect';
+import { EntityKeyStore } from '@leyyo/protect-entity';
+
+dataProtection.configure({ store: new EntityKeyStore() });
+```
+
+`ProtectionHost` joins the lifecycle when the package is imported: it loads the ring at bootstrap
+(the first key is made at once), refreshes it every `ProtectSettings.refreshMs` (one hour) and
+makes the next key in time.
+
+## Protect
+
+```ts
+const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const token = links.protect(userId, { ttlMs: 900_000 }); // base64url, safe in a URL
+links.unprotect(token); // userId
+
+const perTenant = dataProtection.forPurpose('com.acme.export').forPurpose(`tenant=${tenantId}`);
+perTenant.protectBytes(buffer);
+```
+
+| Error                          | When                                                           |
+| ------------------------------ | -------------------------------------------------------------- |
+| `ProtectedPayloadInvalidError` | changed, cut, not a payload, or of another purpose             |
+| `ProtectedPayloadExpiredError` | read after its `ttlMs` / `expiresAt`                           |
+| `ProtectionKeyNotFoundError`   | its key is not in the ring (a reload starts in the background) |
+| `ProtectionKeyRevokedError`    | its key was revoked                                            |
+
+None has an HTTP status: the caller decides what a failure means (a cookie that fails is absent).
+Developer errors: `leyyo.protect.not-ready` (before the ring is loaded), `no-store`,
+`no-master-key`, `invalid-master-key`, `invalid-settings`, `invalid-purpose`, `invalid-expiry`,
+`unknown-key`, `key-taken`.
+
+## The key ring
+
+```ts
+keyRing.keys; // id, createdAt, activatesAt, expiresAt, revokedAt, masterId; never the key
+keyRing.defaultKey; // the key that protects now
+await keyRing.revoke(3, 'leaked in a log'); // its payloads fail; a new default at once
+await keyRing.rewrap(); // after a new master key was put first in PROTECT_MASTER_KEYS
+keyRing.onChange((keys) => broker.publish('com.acme.keys-changed', {})); // tell the other pods
+```
+
+`ProtectSettings` (`leyyo.protect.ProtectSettings` in the settings files): `keyLifetimeMs` (90
+days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 hour),
+`unknownKeyRefreshMs` (10 s), `maxKeys` (1000); they must hold
+`refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`.
+
+Keys are never deleted by the package; old payloads need them. See `docs/design.md` of the
+repository for the format, the rotation and the threats it covers.
+
+## A store of your own
+
+```ts
+class MyKeyStore implements ProtectionKeyStore {
+  list(): Promise<readonly StoredProtectionKey[]> { ... }
+  insert(key: StoredProtectionKey): Promise<boolean> { ... } // false when the id is taken
+  update(id: number, changes: ProtectionKeyChanges): Promise<void> { ... }
+}
+```
+
+## Tests
+
+```ts
+import { MemoryKeyStore } from '@leyyo/protect/testing';
+
+config.load({
+  sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
+});
+dataProtection.configure({ store: new MemoryKeyStore() });
+await keyRing.refresh();
+```
+
+## Other packages
+
+`@leyyo/caller-cookie`, `@leyyo/caller-csrf` and `@leyyo/entity` have it as an optional peer and
+find `dataProtection` on `globalThis` (`Symbol.for(DATA_PROTECTION_KEY)`) without importing it.

@@ -1,0 +1,62 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                             ░██                        ░██
+                             ░██                        ░██
+░████████ ░██░████░███████░████████░███████  ░███████░████████
+░██    ░██░███   ░██    ░██  ░██  ░██    ░██░██    ░██  ░██
+░██    ░██░██    ░██    ░██  ░██  ░█████████░██         ░██
+░███   ░██░██    ░██    ░██  ░██  ░██       ░██    ░██  ░██
+░██░█████ ░██     ░███████    ░████░███████  ░███████    ░████
+░██
+░██
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/protect-mono
+
+Data protection of the Leyyo platform, like the ASP.NET Core Data Protection API: protectors by
+purpose (AES-256-GCM with a key per message from HKDF-SHA256) over a key ring that rotates, kept in
+a store shared by every pod and wrapped by master keys from the secrets. It protects cookies, CSRF
+tokens, links with a token and sensitive fields of records. Built on 2026-11-18 for leyyo/common-mono's
+todo [49]. Each workspace versions on its own.
+
+The design is in [`docs/design.md`](docs/design.md), the later work in
+[`docs/todo.md`](docs/todo.md), the stories in [`docs/use-cases.md`](docs/use-cases.md).
+
+| Workspace | Folder              | Package                 | What it is                                                             |
+| --------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
+| base      | `workspaces/base`   | `@leyyo/protect`        | protectors, the key ring and its rotation, the host (`x-be-component`) |
+| entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on an entity store of `@leyyo/entity` (`x-be-component`) |
+
+```ts
+dataProtection.configure({ store: new EntityKeyStore() }); // PROTECT_MASTER_KEYS from the secrets
+const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const token = links.protect(userId, { ttlMs: 900_000 });
+links.unprotect(token); // userId; ProtectedPayloadExpiredError after 15 minutes
+```
+
+Used by `@leyyo/caller-cookie` and `@leyyo/caller-csrf` (leyyo/caller-mono: encrypted cookies and
+CSRF tokens) and by `@Encrypted` fields of `@leyyo/entity` (leyyo/entity-mono), each as an optional
+peer.
+
+## Commands
+
+- `npm run check`: types, lint, format, unused code (knip) and tests; it must pass before a commit.
+- `npm run fix`: formats and fixes what lint can.
+- `leyyo commit "<message>"`, `leyyo publish`: the global leyyo CLI (`npm i -g @leyyo/cli-runner`).
+- `leyyo generate <kind> <Name>` (`leyyo g`): new files of the leyyo kinds; `leyyo generate help`.

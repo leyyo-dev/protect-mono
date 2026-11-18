@@ -1,0 +1,174 @@
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+
+/** The version byte of a payload of this format. */
+const PAYLOAD_VERSION = 1;
+/** Bytes of the header: version (1), key id (4), key modifier (16), nonce (12). */
+const HEADER = 33;
+const MODIFIER = 16;
+const NONCE = 12;
+const TAG = 16;
+/** Bytes of a data key and of every derived key: AES-256. */
+const KEY_BYTES = 32;
+/** The flag of a payload with an end, in the first byte of its plaintext. */
+const HAS_EXPIRY = 1;
+
+/** A payload taken apart; `undefined` fields only when it could not be read. */
+interface OpenedPayload {
+  readonly keyId: number;
+  /** The end of the payload, in milliseconds since the epoch; none for a payload without one. */
+  readonly expiresAt?: number;
+  readonly data: Buffer;
+}
+
+/**
+ * The cryptography of the package: AES-256-GCM with a random 96-bit nonce, and a key per message
+ * derived with HKDF-SHA256 from the data key, the purposes and a random 128-bit key modifier.
+ *
+ * A payload (version 1) is, in bytes:
+ * `version (1) | key id (4, big-endian) | key modifier (16) | nonce (12) | ciphertext | tag (16)`;
+ * the 33 bytes of the header are the additional authenticated data, so the version and the key
+ * id cannot be changed either. The plaintext is `flags (1) | [end (8, ms, big-endian)] | data`, so
+ * the end of a payload is encrypted and authenticated with it.
+ *
+ * The message key is `HKDF-SHA256(ikm = data key, salt = key modifier, info = purposes)`, the
+ * purposes written as `leyyo.protect.v1` and every purpose with its length, so `a.b` + `c` never
+ * equals `a` + `b.c`. A key per message keeps every key far below the 2^32 messages that NIST
+ * allows for random nonces under one key, however busy the application is.
+ * @see NIST SP 800-38D 8.3
+ * @see RFC 5869
+ * @internal
+ */
+class ProtectCrypto {
+  /** Encrypts `data` for the purposes with the data key `key` of the id `keyId`. */
+  seal(
+    key: Buffer,
+    keyId: number,
+    purposes: readonly string[],
+    data: Uint8Array,
+    expiresAt?: number,
+  ): Buffer {
+    const header = Buffer.alloc(HEADER);
+    header.writeUInt8(PAYLOAD_VERSION, 0);
+    header.writeUInt32BE(keyId, 1);
+    randomBytes(MODIFIER).copy(header, 5);
+    randomBytes(NONCE).copy(header, 5 + MODIFIER);
+    const cipher = createCipheriv(
+      'aes-256-gcm',
+      this._messageKey(key, header.subarray(5, 5 + MODIFIER), purposes),
+      header.subarray(5 + MODIFIER, HEADER),
+    );
+    cipher.setAAD(header);
+    const prefix = Buffer.alloc(expiresAt === undefined ? 1 : 9);
+    if (expiresAt !== undefined) {
+      prefix.writeUInt8(HAS_EXPIRY, 0);
+      prefix.writeBigUInt64BE(BigInt(expiresAt), 1);
+    }
+    const body = Buffer.concat([cipher.update(prefix), cipher.update(data), cipher.final()]);
+    return Buffer.concat([header, body, cipher.getAuthTag()]);
+  }
+
+  /** The key id of a payload; `undefined` when it is not a payload of this format. */
+  keyIdOf(payload: Uint8Array): number | undefined {
+    if (payload.length < HEADER + 1 + TAG || payload[0] !== PAYLOAD_VERSION) {
+      return undefined;
+    }
+    return Buffer.from(payload.buffer, payload.byteOffset, payload.length).readUInt32BE(1);
+  }
+
+  /** Decrypts a payload; `undefined` when it is not authentic for this key and these purposes. */
+  open(key: Buffer, purposes: readonly string[], payload: Uint8Array): OpenedPayload | undefined {
+    const bytes = Buffer.from(payload.buffer, payload.byteOffset, payload.length);
+    const keyId = this.keyIdOf(bytes);
+    if (keyId === undefined) {
+      return undefined;
+    }
+    const header = bytes.subarray(0, HEADER);
+    try {
+      const decipher = createDecipheriv(
+        'aes-256-gcm',
+        this._messageKey(key, header.subarray(5, 5 + MODIFIER), purposes),
+        header.subarray(5 + MODIFIER, HEADER),
+      );
+      decipher.setAAD(header);
+      decipher.setAuthTag(bytes.subarray(bytes.length - TAG));
+      const plain = Buffer.concat([
+        decipher.update(bytes.subarray(HEADER, bytes.length - TAG)),
+        decipher.final(),
+      ]);
+      const flags = plain.readUInt8(0);
+      if (flags === 0) {
+        return { keyId, data: plain.subarray(1) };
+      }
+      if (flags !== HAS_EXPIRY || plain.length < 9) {
+        return undefined;
+      }
+      return { keyId, expiresAt: Number(plain.readBigUInt64BE(1)), data: plain.subarray(9) };
+    } catch {
+      // The tag did not match: changed, another purpose or another key.
+      return undefined;
+    }
+  }
+
+  /**
+   * Wraps a data key with a master key (AES-256-GCM); the additional data binds it to the id and
+   * the times of its key, so a wrapped key cannot be moved to another record of the store.
+   */
+  wrap(master: Buffer, key: Buffer, binding: string): string {
+    const nonce = randomBytes(NONCE);
+    const cipher = createCipheriv('aes-256-gcm', master, nonce);
+    cipher.setAAD(Buffer.from(binding, 'utf8'));
+    const body = Buffer.concat([cipher.update(key), cipher.final()]);
+    return Buffer.concat([nonce, body, cipher.getAuthTag()]).toString('base64url');
+  }
+
+  /** Unwraps a data key; `undefined` when the master key or the binding does not fit. */
+  unwrap(master: Buffer, wrapped: string, binding: string): Buffer | undefined {
+    const bytes = Buffer.from(wrapped, 'base64url');
+    if (bytes.length !== NONCE + KEY_BYTES + TAG) {
+      return undefined;
+    }
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', master, bytes.subarray(0, NONCE));
+      decipher.setAAD(Buffer.from(binding, 'utf8'));
+      decipher.setAuthTag(bytes.subarray(NONCE + KEY_BYTES));
+      return Buffer.concat([
+        decipher.update(bytes.subarray(NONCE, NONCE + KEY_BYTES)),
+        decipher.final(),
+      ]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The id of a master key: 8 bytes of HKDF-SHA256 of it, in base64url. It names the master key
+   * that wrapped a stored key without revealing anything of the master key.
+   */
+  masterIdOf(master: Buffer): string {
+    return Buffer.from(
+      hkdfSync('sha256', master, Buffer.alloc(0), 'leyyo.protect.v1.master-id', 8),
+    ).toString('base64url');
+  }
+
+  /** A new random data key. */
+  newKey(): Buffer {
+    return randomBytes(KEY_BYTES);
+  }
+
+  private _messageKey(key: Buffer, modifier: Buffer, purposes: readonly string[]): Buffer {
+    const parts: Buffer[] = [Buffer.from('leyyo.protect.v1', 'utf8')];
+    for (const purpose of purposes) {
+      const text = Buffer.from(purpose, 'utf8');
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(text.length, 0);
+      parts.push(length, text);
+    }
+    return Buffer.from(hkdfSync('sha256', key, modifier, Buffer.concat(parts), KEY_BYTES));
+  }
+}
+
+/**
+ * The cryptography of the package.
+ * @internal
+ */
+export const protectCrypto = new ProtectCrypto();

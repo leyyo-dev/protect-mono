@@ -1,0 +1,186 @@
+# leyyo/protect-mono design
+
+Built on 2026-11-18 for todo [49] of leyyo/common-mono: a data protection area like the ASP.NET
+Core Data Protection API.
+
+## 1. Goal and scope
+
+Protect values that leave the process and come back, or that rest in a store: cookies, CSRF
+tokens, links with a token, sensitive fields of records. A protected value is encrypted and
+authenticated, readable only by the same application with the same purpose, and keeps reading
+after the keys rotate. The application never handles a key: it asks for a protector of a purpose.
+
+```ts
+const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const token = links.protect(userId, { ttlMs: 900_000 });
+const id = links.unprotect(token); // ProtectedPayloadExpiredError after 15 minutes
+```
+
+The first version covers the protector API, the key ring with its rotation, the store contract
+with a memory store and an entity store, and its first users: the cookies and CSRF tokens of
+leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
+
+## 2. Packages
+
+| Package                 | Folder              | What it is                                                                    |
+| ----------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `@leyyo/protect`        | `workspaces/base`   | protectors, the key ring, the store contract, settings, master keys, the host |
+| `@leyyo/protect-entity` | `workspaces/entity` | `EntityKeyStore`: the keys as records of `leyyo.protect.ProtectionKey`        |
+
+The memory store is `MemoryKeyStore` of `@leyyo/protect/testing`, as the memory drivers of the
+other areas are (`@leyyo/entity/testing`). The entity store is a package of its own (`prd.5.2`):
+`@leyyo/protect` stays free of `@leyyo/entity`, so an application that keeps its keys elsewhere (a
+store of its own, later a KMS) loads no entity code.
+
+## 3. Decisions
+
+By the user, 2026-11-18:
+
+1. A monorepo of its own, `leyyo/protect-mono`.
+2. The data keys live in a store, encrypted at rest with a master key from the config
+   (`PROTECT_MASTER_KEYS`, a secret). KMS master keys come later (`todo.md`).
+3. The first version covers the protector API, the cookies and CSRF tokens of leyyo/caller-mono
+   and the encrypted fields of leyyo/entity-mono.
+
+Taken while building it (2026-11-18):
+
+- **A key per message.** The message key is derived with HKDF from the data key, the purposes and
+  a random 128-bit key modifier written in the payload (as ASP.NET does). NIST allows at most 2^32
+  messages under one key with random 96-bit nonces; a busy application (1000 cookies a second)
+  passes that in 50 days, inside the 90 days of a key. One HKDF per message costs microseconds.
+- **AES-256-GCM to wrap the data keys, not AES-KW.** One primitive for everything; GCM takes
+  additional data, which binds a wrapped key to its id and its times, so a wrapped key cannot be
+  moved to another record of the store or given other dates. A wrap happens once per key, so a
+  random nonce has no limit to fear. AES-KW (RFC 3394) has no additional data and would add a
+  second construction.
+- **Key ids are numbers, one more than the highest one in the store.** Two pods that make a key at
+  once try the same id; the store's conditional insert lets one in and the other loads it. So
+  there is never a second key for the same turn, and the default needs no tie-break in practice;
+  the rule still is deterministic (section 5).
+- **No HTTP status on the payload errors.** A payload comes from a client (a cookie, a link) or from
+  the application's own database; the caller decides what a failure means. A cookie that fails is
+  left out (absent); a field that fails is a 500.
+- **One error class for a changed, cut, foreign or other-purpose payload**
+  (`ProtectedPayloadInvalidError`): the GCM tag fails the same way for all of them, and telling
+  them apart would help an attacker. Expired, unknown key and revoked key have a class each.
+- **The protector API is synchronous.** Cookies are read synchronously. A payload whose key the
+  ring does not know fails at once and starts a reload in the background (at most once per
+  `unknownKeyRefreshMs`), so the next request reads it.
+- **Optional peers find `dataProtection` on `globalThis`**
+  (`Symbol.for('@leyyo/protect/protection')`), the way `packageGuard` keeps its registry: caller
+  and entity import `@leyyo/protect` as types only, so an application without it loads nothing.
+- **Lists in the environment are separated by `;`** (the leyyo `env.3.4` rule), not by commas.
+- **The ring reloads every hour by default** (`refreshMs`; ASP.NET reloads every 24 hours), so a
+  revocation reaches every pod within the hour. A pod that makes or revokes a key reloads at once;
+  `keyRing.onChange` lets an application tell the other pods through its broker, so they call
+  `keyRing.refresh()` before their interval. No broker is needed by the package itself.
+
+## 4. Cryptography
+
+| Part                 | Choice                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| Encryption           | AES-256-GCM, random 96-bit nonce, 128-bit tag (NIST SP 800-38D)                       |
+| Data key             | 256 random bits per key of the ring                                                   |
+| Message key          | HKDF-SHA256 (RFC 5869): ikm = data key, salt = 128-bit key modifier, info = purposes  |
+| Purposes in the info | `leyyo.protect.v1`, then every purpose as a 4-byte length and its UTF-8 bytes         |
+| Text form            | base64url without padding (RFC 4648 section 5), safe in cookies, URLs and headers     |
+| Master key           | 256 bits from `PROTECT_MASTER_KEYS`; wraps data keys with AES-256-GCM                 |
+| Master key id        | 8 bytes of HKDF-SHA256 of the master key (`leyyo.protect.v1.master-id`), base64url    |
+| Wrapped key binding  | additional data `leyyo.protect.key.v1\|<id>\|<createdAt>\|<activatesAt>\|<expiresAt>` |
+
+Writing the purposes with their lengths keeps `forPurpose('ab').forPurpose('c')` apart from
+`forPurpose('a').forPurpose('bc')`. A nested purpose is a narrower one: its payloads are read only
+by the same chain.
+
+## 5. Payload format (version 1)
+
+```
+version (1) | key id (4, big-endian) | key modifier (16) | nonce (12) | ciphertext | tag (16)
+plaintext = flags (1) | [end, 8 bytes, ms since the epoch, big-endian, when flags = 1] | data
+```
+
+- The 33 bytes of the header are the additional authenticated data: the version and the key id
+  cannot be changed without failing the tag.
+- The end of a time-limited payload is inside the ciphertext: hidden and authenticated.
+- The overhead is 50 bytes (51 + 8 with an end), about 67 characters of base64url.
+- The key id lets a payload find its key after any number of rotations.
+
+## 6. Rotation
+
+The defaults are those of ASP.NET (`ProtectSettings`):
+
+| Setting               | Default | Meaning                                                        |
+| --------------------- | ------- | -------------------------------------------------------------- |
+| `keyLifetimeMs`       | 90 days | how long a key protects new payloads, from its activation      |
+| `renewBeforeMs`       | 2 days  | a new key is made when the newest key expires within this time |
+| `activationDelayMs`   | 2 days  | a new key waits this long before it becomes the default        |
+| `refreshMs`           | 1 hour  | every pod reloads the ring this often                          |
+| `unknownKeyRefreshMs` | 10 s    | the shortest wait between reloads asked for by an unknown key  |
+| `maxKeys`             | 1000    | the newest keys the ring holds (`prd.6`)                       |
+
+They must hold `refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`
+(`leyyo.protect.invalid-settings`), so every pod knows a key before it becomes the default.
+
+```
+day 0      key 1 made, active at once (the first key of the ring)
+day 88     the refresh sees key 1 expire within 2 days: key 2 made, active from day 90
+day 88-90  every pod loads key 2 (hourly); key 1 still protects
+day 90     key 2 is the default; payloads of key 1 still read
+day 178    key 3 made, active from day 180; and so on
+```
+
+- The default key is, of the keys that are not revoked and are active (activated, not expired),
+  the one activated last, then the highest id: every pod with the same keys picks the same one.
+- Without an active key (the next one waits for its activation, e.g. a refresh that came an hour
+  late), the key activated last protects after its expiry, with a warning once.
+- A ring with no usable key (empty, every key expired or revoked) gets a key active at once.
+- `keyRing.revoke(id)`: its payloads fail with `ProtectionKeyRevokedError`; when it was the default,
+  a key active at once is made.
+- Keys are never deleted automatically: an old payload (a remember-me cookie, an encrypted field)
+  needs its key. A key that is both expired and revoked, and whose payloads are known to be gone
+  (fields rewritten, cookies expired), may be deleted by hand from the store; its payloads then
+  fail as an unknown key.
+
+### Master keys
+
+`PROTECT_MASTER_KEYS` lists master keys newest first: the first wraps new keys, every one unwraps.
+To rotate: put the new one in front, deploy, call `keyRing.rewrap()` once (it wraps every key again
+with the first master key), then remove the old one. A key wrapped by a master key that is no
+longer listed is left out of the ring with an error log.
+
+## 7. Threats
+
+Covered:
+
+- A copy of the store, a backup, a cache or a log of the payloads: the data keys are wrapped by the
+  master key, which lives only in the secrets of the deployment.
+- A client reading or changing a cookie or a token: encrypted and authenticated.
+- A payload used for another purpose (a CSRF token as a session cookie, a field of one entity in
+  another, one tenant's field in another tenant's record).
+- A leaked data key: revoke it; payloads made with it are refused everywhere after the next reload.
+- A master key to replace: `rewrap`.
+
+Not covered:
+
+- A process that is broken into: it holds the master key and the data keys in memory.
+- A store that someone may write: the revocation (`revokedAt`) is not authenticated, so such a
+  person can lift a revocation; the wrapped keys and their dates are bound and cannot be changed.
+- Moving a protected field between two records of the same entity and tenant: the record id is not
+  part of the purpose (todo).
+- Replay: a payload stays valid until its end; one-time tokens need a record of their own use.
+- Traffic analysis: the length of a payload follows the length of its value.
+
+## 8. Why not a KMS now (2026-11-18)
+
+A KMS (AWS KMS, Google Cloud KMS, Azure Key Vault, Vault Transit) keeps the master key outside the
+process and logs its use. It costs an account, a call per key unwrap and a network dependency at
+start, and differs per cloud. The master key from the config gives the same protection at rest for
+the store, and the wrapping already has its seam (the master key id), so a KMS driver adds a way to
+wrap and unwrap without changing payloads or stores. It is in `todo.md`.
+
+## 9. Extension points (`prd.2`)
+
+- `ProtectionKeyStore`: any store of the keys (a class of the application, a KMS-backed store).
+- `keyRing.onChange(listener)`: tell other pods, count keys, alert on a revocation.
+- `ProtectSettings`: the rotation times, changeable in the settings files.
+- `dataProtection.forPurpose`: every package and application chooses its own purposes.

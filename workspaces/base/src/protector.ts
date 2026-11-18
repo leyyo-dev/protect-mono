@@ -1,0 +1,213 @@
+import { DeveloperError } from '@leyyo/core';
+import { protectCrypto } from './crypto.ts';
+import { ProtectedPayloadExpiredError } from './errors/protected-payload-expired.error.ts';
+import { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid.error.ts';
+import { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
+import { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
+import { keyRing, ringAccess } from './key-ring.ts';
+
+/** The longest purpose, in characters. */
+const PURPOSE_MAX = 256;
+/** A payload as text: base64url without padding. */
+const PAYLOAD_TEXT = /^[A-Za-z0-9_-]+$/;
+
+/** When a protected payload ends; give one of the two, or neither for a payload without an end. */
+export interface ProtectOptions {
+  /** The moment after which the payload is refused with `ProtectedPayloadExpiredError`. */
+  readonly expiresAt?: Date | string;
+  /** How long from now the payload is read, in milliseconds. */
+  readonly ttlMs?: number;
+}
+
+/**
+ * Protects and unprotects payloads of one purpose (`dataProtection.forPurpose('caller.cookie')`):
+ * encrypted and authenticated with the key ring's keys, readable only through a protector of the
+ * same purposes. A payload of another purpose, a changed one or a cut one fails.
+ */
+export interface Protector {
+  /** The purposes, outermost first: `['caller.cookie']`, `['entity.x', 'tenant:t1']`. */
+  readonly purposes: readonly string[];
+  /**
+   * A protector of a narrower purpose: its payloads are read only by a protector of the same
+   * chain (`forPurpose('a').forPurpose('b')`), never by `forPurpose('a')` or `forPurpose('b')`.
+   * @throws {DeveloperError} `leyyo.protect.invalid-purpose`.
+   */
+  forPurpose(purpose: string): Protector;
+  /**
+   * Protects a text: base64url (no padding), safe in a cookie, a URL or a header.
+   * @throws {DeveloperError} `leyyo.protect.not-ready`, `leyyo.protect.invalid-expiry`;
+   * {ProtectionKeyNotFoundError} when the ring has no key at all.
+   * @see RFC 4648 5
+   */
+  protect(value: string, options?: ProtectOptions): string;
+  /**
+   * The text of a payload made by `protect` of the same purposes.
+   * @throws {ProtectedPayloadInvalidError}, {ProtectedPayloadExpiredError},
+   * {ProtectionKeyNotFoundError}, {ProtectionKeyRevokedError}; {DeveloperError}
+   * `leyyo.protect.not-ready`.
+   */
+  unprotect(payload: string): string;
+  /**
+   * Protects bytes.
+   * @throws {DeveloperError} like `protect`.
+   */
+  protectBytes(value: Uint8Array, options?: ProtectOptions): Buffer;
+  /**
+   * The bytes of a payload made by `protectBytes` of the same purposes.
+   * @throws {ProtectedPayloadInvalidError} like `unprotect`.
+   */
+  unprotectBytes(payload: Uint8Array): Buffer;
+}
+
+/** A protector of a chain of purposes. */
+class ProtectorImpl implements Protector {
+  readonly purposes: readonly string[];
+
+  constructor(purposes: readonly string[]) {
+    this.purposes = purposes;
+  }
+
+  forPurpose(purpose: string): Protector {
+    return new ProtectorImpl([...this.purposes, protectorTool.checkPurpose(purpose)]);
+  }
+
+  protect(value: string, options?: ProtectOptions): string {
+    return this.protectBytes(Buffer.from(value, 'utf8'), options).toString('base64url');
+  }
+
+  unprotect(payload: string): string {
+    if (!PAYLOAD_TEXT.test(payload)) {
+      throw new ProtectedPayloadInvalidError({ purpose: this._label() });
+    }
+    return this.unprotectBytes(Buffer.from(payload, 'base64url')).toString('utf8');
+  }
+
+  protectBytes(value: Uint8Array, options: ProtectOptions = {}): Buffer {
+    protectorTool.checkReady();
+    const expiresAt = this._expiryOf(options);
+    const key = ringAccess.current();
+    if (key === undefined) {
+      throw new ProtectionKeyNotFoundError({ purpose: this._label() });
+    }
+    return protectCrypto.seal(key.material, key.id, this.purposes, value, expiresAt);
+  }
+
+  unprotectBytes(payload: Uint8Array): Buffer {
+    protectorTool.checkReady();
+    const purpose = this._label();
+    const keyId = protectCrypto.keyIdOf(payload);
+    if (keyId === undefined) {
+      throw new ProtectedPayloadInvalidError({ purpose });
+    }
+    const key = ringAccess.find(keyId);
+    if (key === undefined) {
+      throw new ProtectionKeyNotFoundError({ purpose, keyId });
+    }
+    const opened = protectCrypto.open(key.material, this.purposes, payload);
+    if (opened === undefined) {
+      throw new ProtectedPayloadInvalidError({ purpose });
+    }
+    if (key.isRevoked) {
+      throw new ProtectionKeyRevokedError({ purpose, keyId });
+    }
+    if (opened.expiresAt !== undefined && opened.expiresAt <= Date.now()) {
+      throw new ProtectedPayloadExpiredError({
+        purpose,
+        expiredAt: new Date(opened.expiresAt).toISOString(),
+      });
+    }
+    return opened.data;
+  }
+
+  /** The purposes as one text, for errors. */
+  private _label(): string {
+    return this.purposes.join(' > ');
+  }
+
+  /** The end of a payload in milliseconds, from `expiresAt` or `ttlMs`. */
+  private _expiryOf(options: ProtectOptions): number | undefined {
+    const { expiresAt, ttlMs } = options;
+    if (expiresAt !== undefined && ttlMs !== undefined) {
+      throw this._expiryError('both');
+    }
+    if (ttlMs !== undefined) {
+      if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+        throw this._expiryError('ttlMs');
+      }
+      return Date.now() + ttlMs;
+    }
+    if (expiresAt !== undefined) {
+      const time = new Date(expiresAt).getTime();
+      if (Number.isNaN(time) || time < 0) {
+        throw this._expiryError('expiresAt');
+      }
+      return time;
+    }
+    return undefined;
+  }
+
+  private _expiryError(field: string): DeveloperError {
+    return new DeveloperError(
+      'leyyo.protect.invalid-expiry',
+      'A protected payload ends either at expiresAt (a valid date) or after ttlMs (a positive integer)',
+      {
+        purpose: this._label(),
+        field,
+        hint: 'The end of a payload is one moment; it is written into the payload and checked when it is read.',
+        fix: 'Give one of them: protector.protect(value, { ttlMs: 900_000 }) or protector.protect(value, { expiresAt: new Date(...) }).',
+      },
+    );
+  }
+}
+
+/**
+ * Checks shared by the protectors.
+ * @internal
+ */
+class ProtectorTool {
+  /** A new protector of one purpose. */
+  of(purpose: string): Protector {
+    return new ProtectorImpl([this.checkPurpose(purpose)]);
+  }
+
+  /**
+   * A purpose: a non-empty text of at most 256 characters.
+   * @throws {DeveloperError} `leyyo.protect.invalid-purpose`.
+   */
+  checkPurpose(purpose: string): string {
+    if (typeof purpose !== 'string' || purpose.trim() === '' || purpose.length > PURPOSE_MAX) {
+      throw new DeveloperError(
+        'leyyo.protect.invalid-purpose',
+        'A purpose is a non-empty text of at most 256 characters',
+        {
+          hint: 'The purpose names what a payload is for; a protector of another purpose cannot read it.',
+          fix: "Name it after its use: dataProtection.forPurpose('com.acme.billing.invoice-link').",
+        },
+      );
+    }
+    return purpose;
+  }
+
+  /**
+   * The ring is loaded.
+   * @throws {DeveloperError} `leyyo.protect.not-ready`.
+   */
+  checkReady(): void {
+    if (!keyRing.isLoaded) {
+      throw new DeveloperError(
+        'leyyo.protect.not-ready',
+        'Data protection is used before its key ring was loaded',
+        {
+          hint: 'The keys are loaded from the store at the bootstrap of the application (ProtectionHost); before it nothing can be protected.',
+          fix: 'Protect in handlers and later lifecycle stages, or load the ring first: await keyRing.refresh().',
+        },
+      );
+    }
+  }
+}
+
+/**
+ * Checks shared by the protectors.
+ * @internal
+ */
+export const protectorTool = new ProtectorTool();

@@ -1,0 +1,430 @@
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
+import { config, settings, testResets, type DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import {
+  dataProtection,
+  DATA_PROTECTION_KEY,
+  keyRing,
+  ProtectedPayloadExpiredError,
+  ProtectedPayloadInvalidError,
+  ProtectionHost,
+  ProtectionKeyNotFoundError,
+  ProtectionKeyRevokedError,
+  ProtectSettings,
+  type StoredProtectionKey,
+} from '@leyyo/protect';
+import { MemoryKeyStore } from '@leyyo/protect/testing';
+
+const DAY = 86_400_000;
+const MASTER_A = randomBytes(32).toString('base64');
+const MASTER_B = randomBytes(32).toString('base64');
+const START = new Date('2026-11-18T10:00:00Z').getTime();
+
+/** Loads the config with the given master keys (`PROTECT_MASTER_KEYS`). */
+function useMasters(...keys: string[]): void {
+  config.$testReset();
+  config.load({ sources: [testTool.source({ PROTECT_MASTER_KEYS: keys.join(';') })] });
+}
+
+/** A ring on a memory store, loaded. */
+async function ready(store = new MemoryKeyStore()): Promise<MemoryKeyStore> {
+  dataProtection.configure({ store });
+  await keyRing.refresh();
+  return store;
+}
+
+/** The id of the default key now (read again on every call). */
+function defaultId(): number | undefined {
+  return keyRing.defaultKey?.id;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(START);
+  useMasters(MASTER_A);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await testResets.$testRun();
+  config.$testReset();
+  settings.$testReset();
+});
+
+describe('[1.2] protect and unprotect', () => {
+  test('[1.2.1] a text makes the round trip as base64url', async () => {
+    await ready();
+    const cookie = dataProtection.forPurpose('caller.cookie');
+    const payload = cookie.protect('session=42; ü');
+    assert.match(payload, /^[A-Za-z0-9_-]+$/);
+    assert.equal(cookie.unprotect(payload), 'session=42; ü');
+    assert.notEqual(cookie.protect('x'), cookie.protect('x'), 'a random nonce per payload');
+  });
+
+  test('[1.2.2] bytes make the round trip', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('files');
+    const bytes = randomBytes(100);
+    assert.deepEqual(p.unprotectBytes(p.protectBytes(bytes)), bytes);
+  });
+
+  test('[1.2.3] a payload of another purpose is invalid', async () => {
+    await ready();
+    const payload = dataProtection.forPurpose('caller.cookie').protect('x');
+    const error = testTool.errorOf(() =>
+      dataProtection.forPurpose('caller.csrf').unprotect(payload),
+    );
+    assert.ok(error instanceof ProtectedPayloadInvalidError);
+    assert.equal(error.params['purpose'], 'caller.csrf');
+  });
+
+  test('[1.2.4] nested purposes read only their own chain', async () => {
+    await ready();
+    const a = dataProtection.forPurpose('a');
+    const ab = a.forPurpose('b');
+    assert.deepEqual(ab.purposes, ['a', 'b']);
+    const payload = ab.protect('x');
+    assert.equal(dataProtection.forPurpose('a').forPurpose('b').unprotect(payload), 'x');
+    for (const other of [a, dataProtection.forPurpose('b'), dataProtection.forPurpose('a.b')]) {
+      assert.ok(
+        testTool.errorOf(() => other.unprotect(payload)) instanceof ProtectedPayloadInvalidError,
+      );
+    }
+    // The purposes are written with their lengths: `ab` + `c` is not `a` + `bc`.
+    const abc = dataProtection.forPurpose('ab').forPurpose('c').protect('x');
+    assert.ok(
+      testTool.errorOf(() =>
+        dataProtection.forPurpose('a').forPurpose('bc').unprotect(abc),
+      ) instanceof ProtectedPayloadInvalidError,
+    );
+  });
+
+  test('[1.2.5] a changed, cut or foreign payload is invalid', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    const bytes = p.protectBytes(Buffer.from('hello'));
+    for (const index of [0, 6, 25, 40, bytes.length - 1]) {
+      const changed = Buffer.from(bytes);
+      changed[index] = (changed[index] ?? 0) ^ 1;
+      const error = testTool.errorOf(() => p.unprotectBytes(changed));
+      // The key id (bytes 1-4) changed is an unknown key; anything else fails the tag.
+      assert.ok(
+        error instanceof ProtectedPayloadInvalidError ||
+          error instanceof ProtectionKeyNotFoundError,
+        `byte ${String(index)}`,
+      );
+    }
+    assert.ok(
+      testTool.errorOf(() => p.unprotectBytes(bytes.subarray(0, 20))) instanceof
+        ProtectedPayloadInvalidError,
+    );
+    assert.ok(
+      testTool.errorOf(() => p.unprotect('not a payload!')) instanceof ProtectedPayloadInvalidError,
+    );
+    assert.ok(testTool.errorOf(() => p.unprotect('')) instanceof ProtectedPayloadInvalidError);
+  });
+
+  test('[1.2.6] a payload of a key the ring does not know fails and reloads the ring', async () => {
+    const store = await ready();
+    const p = dataProtection.forPurpose('t');
+    const bytes = p.protectBytes(Buffer.from('x'));
+    bytes.writeUInt32BE(77, 1);
+    const list = vi.spyOn(store, 'list');
+    const error = testTool.errorOf(() => p.unprotectBytes(bytes));
+    assert.ok(error instanceof ProtectionKeyNotFoundError);
+    assert.equal(error.params['keyId'], 77);
+    await testTool.flush();
+    assert.equal(list.mock.calls.length, 1, 'one reload in the background');
+    testTool.errorOf(() => p.unprotectBytes(bytes));
+    assert.equal(list.mock.calls.length, 1, 'at most one reload per unknownKeyRefreshMs');
+  });
+
+  test('[1.2.7] a payload with a ttl or an end expires', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('reset-link');
+    const short = p.protect('u1', { ttlMs: 60_000 });
+    const until = p.protect('u1', { expiresAt: new Date(START + 120_000) });
+    assert.equal(p.unprotect(short), 'u1');
+    vi.setSystemTime(START + 60_000);
+    const error = testTool.errorOf(() => p.unprotect(short));
+    assert.ok(error instanceof ProtectedPayloadExpiredError);
+    assert.equal(error.params['expiredAt'], new Date(START + 60_000).toISOString());
+    assert.equal(p.unprotect(until), 'u1');
+    vi.setSystemTime(START + 120_000);
+    assert.ok(testTool.errorOf(() => p.unprotect(until)) instanceof ProtectedPayloadExpiredError);
+  });
+
+  test('[1.2.8] wrong ends and purposes are developer errors', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    assert.equal(
+      testTool.codeOf(() => p.protect('x', { ttlMs: 0 })),
+      'leyyo.protect.invalid-expiry',
+    );
+    assert.equal(
+      testTool.codeOf(() => p.protect('x', { ttlMs: 5, expiresAt: new Date() })),
+      'leyyo.protect.invalid-expiry',
+    );
+    assert.equal(
+      testTool.codeOf(() => p.protect('x', { expiresAt: 'not a date' })),
+      'leyyo.protect.invalid-expiry',
+    );
+    assert.equal(
+      testTool.codeOf(() => dataProtection.forPurpose(' ')),
+      'leyyo.protect.invalid-purpose',
+    );
+    assert.equal(
+      testTool.codeOf(() => p.forPurpose('x'.repeat(257))),
+      'leyyo.protect.invalid-purpose',
+    );
+  });
+
+  test('[1.2.9] nothing is protected before the ring is loaded', () => {
+    dataProtection.configure({ store: new MemoryKeyStore() });
+    assert.equal(dataProtection.isConfigured, true);
+    assert.equal(dataProtection.isReady, false);
+    assert.equal(
+      testTool.codeOf(() => dataProtection.forPurpose('t').protect('x')),
+      'leyyo.protect.not-ready',
+    );
+  });
+
+  test('[1.2.10] the root is found on globalThis by packages that do not import it', () => {
+    assert.equal(
+      (globalThis as Record<symbol, unknown>)[Symbol.for(DATA_PROTECTION_KEY)],
+      dataProtection,
+    );
+  });
+});
+
+describe('[1.3] the key ring', () => {
+  test('[1.3.1] the first key is active at once, wrapped in the store', async () => {
+    const store = await ready();
+    const [key] = keyRing.keys;
+    assert.equal(keyRing.keys.length, 1);
+    assert.equal(key?.id, 1);
+    assert.equal(key.activatesAt, new Date(START).toISOString());
+    assert.equal(key.expiresAt, new Date(START + 90 * DAY).toISOString());
+    assert.equal(defaultId(), 1);
+    const [record] = store.records;
+    assert.equal(record?.wrapped.length, 80, 'base64url of nonce, key and tag (60 bytes)');
+    assert.deepEqual(Object.keys(record).sort(), [
+      'activatesAt',
+      'createdAt',
+      'expiresAt',
+      'id',
+      'masterId',
+      'wrapped',
+    ]);
+  });
+
+  test('[1.3.2] rotation: a new key before expiry, the default after the delay, old payloads still read', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    const old = p.protect('old');
+    // Not yet within renewBeforeMs (2 days) of the expiry: nothing to do.
+    vi.setSystemTime(START + 87 * DAY);
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 1);
+    // Within it: key 2 is made, active after activationDelayMs (2 days).
+    vi.setSystemTime(START + 88.5 * DAY);
+    await keyRing.refresh();
+    assert.deepEqual(
+      keyRing.keys.map((k) => k.id),
+      [1, 2],
+    );
+    assert.equal(keyRing.keys[1]?.activatesAt, new Date(START + 90.5 * DAY).toISOString());
+    assert.equal(defaultId(), 1, 'the new key waits for its activation');
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 2, 'a pending key is not made twice');
+    vi.setSystemTime(START + 90.5 * DAY);
+    assert.equal(defaultId(), 2);
+    const fresh = p.protect('new');
+    assert.equal(p.unprotect(old), 'old');
+    assert.equal(p.unprotect(fresh), 'new');
+    assert.equal(Buffer.from(fresh, 'base64url').readUInt32BE(1), 2);
+  });
+
+  test('[1.3.3] between the expiry and the next activation the latest key still protects', async () => {
+    await ready();
+    vi.setSystemTime(START + 89.5 * DAY);
+    await keyRing.refresh();
+    vi.setSystemTime(START + 90.2 * DAY);
+    assert.equal(defaultId(), 1);
+    const p = dataProtection.forPurpose('t');
+    assert.equal(p.unprotect(p.protect('x')), 'x');
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 2, 'no key made while the next one waits');
+  });
+
+  test('[1.3.4] a ring whose keys all expired gets a key active at once', async () => {
+    await ready();
+    vi.setSystemTime(START + 200 * DAY);
+    await keyRing.refresh();
+    assert.equal(defaultId(), 2);
+    assert.equal(keyRing.defaultKey?.activatesAt, new Date(START + 200 * DAY).toISOString());
+  });
+
+  test('[1.3.5] revocation: payloads of the key fail, a new default is made at once', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    const payload = p.protect('x');
+    await keyRing.revoke(1, 'leaked in a log');
+    const error = testTool.errorOf(() => p.unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyRevokedError);
+    assert.equal(error.params['keyId'], 1);
+    assert.equal(keyRing.keys[0]?.revokeReason, 'leaked in a log');
+    assert.equal(defaultId(), 2);
+    assert.equal(p.unprotect(p.protect('y')), 'y');
+    assert.equal(await testTool.rejectionCodeOf(keyRing.revoke(9)), 'leyyo.protect.unknown-key');
+  });
+
+  test('[1.3.6] master key rotation: the old master unwraps, the new one wraps, rewrap moves every key', async () => {
+    const store = await ready();
+    const p = dataProtection.forPurpose('t');
+    const payload = p.protect('x');
+    useMasters(MASTER_B, MASTER_A);
+    await keyRing.create({ activatesAt: new Date(START) });
+    const [first, second] = store.records;
+    assert.notEqual(first?.masterId, second?.masterId, 'the new key is wrapped by the new master');
+    assert.equal(keyRing.keys.length, 2);
+    assert.equal(p.unprotect(payload), 'x');
+    assert.equal(await keyRing.rewrap(), 1);
+    assert.equal(store.records[0]?.masterId, store.records[1]?.masterId);
+    // The old master can go now.
+    useMasters(MASTER_B);
+    await keyRing.load();
+    assert.equal(keyRing.keys.length, 2);
+    assert.equal(p.unprotect(payload), 'x');
+    // A key whose master is gone is left out of the ring (logged), its payloads unknown.
+    useMasters(MASTER_A);
+    await keyRing.load();
+    assert.equal(keyRing.keys.length, 0);
+    assert.ok(testTool.errorOf(() => p.unprotect(payload)) instanceof ProtectionKeyNotFoundError);
+  });
+
+  test('[1.3.7] two pods making the first key at once leave one key and one default', async () => {
+    const store = new MemoryKeyStore();
+    // Both pods found the store empty and write at once: the first write waits for the second.
+    const insert = store.insert.bind(store);
+    const tried: number[] = [];
+    let release: (() => void) | undefined;
+    vi.spyOn(store, 'insert').mockImplementation(async (key) => {
+      tried.push(key.id);
+      if (release === undefined) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          setTimeout(resolve, 200);
+        });
+      } else {
+        release();
+      }
+      return insert(key);
+    });
+    dataProtection.configure({ store });
+    vi.useRealTimers();
+    await Promise.all([keyRing.refresh(), keyRing.refresh()]);
+    assert.deepEqual(tried, [1, 1], 'both pods tried the same next id');
+    assert.equal(store.records.length, 1);
+    assert.equal(keyRing.keys.length, 1);
+    assert.equal(defaultId(), 1);
+  });
+
+  test('[1.3.8] a store that refuses the id makes the pod load the other key', async () => {
+    const store = new MemoryKeyStore();
+    const insert = store.insert.bind(store);
+    let other: StoredProtectionKey | undefined;
+    vi.spyOn(store, 'insert').mockImplementation(async (key) => {
+      if (other === undefined) {
+        // Another pod wins the race with its own key under the same id.
+        other = { ...key, createdAt: new Date(START - 1).toISOString() };
+        await insert({ ...key });
+        return false;
+      }
+      return insert(key);
+    });
+    await ready(store);
+    assert.equal(store.records.length, 1);
+    assert.equal(defaultId(), 1);
+  });
+
+  test('[1.3.9] listeners hear of new keys and revocations', async () => {
+    const heard: number[][] = [];
+    const stop = keyRing.onChange((keys) => heard.push(keys.map((k) => k.id)));
+    await ready();
+    await keyRing.load();
+    await keyRing.revoke(1);
+    stop();
+    await keyRing.create();
+    assert.deepEqual(heard, [[1], [1], [1, 2]]);
+  });
+
+  test('[1.3.10] only the newest maxKeys are held', async () => {
+    await ready();
+    settings.load();
+    settings.$testSet(ProtectSettings, { maxKeys: 2 });
+    await keyRing.create();
+    await keyRing.create();
+    assert.deepEqual(
+      keyRing.keys.map((k) => k.id),
+      [2, 3],
+    );
+  });
+});
+
+describe('[1.4] settings and config', () => {
+  test('[1.4.1] settings that do not fit together are a developer error', async () => {
+    settings.load();
+    const cases: Partial<ProtectSettings>[] = [
+      { refreshMs: 3 * DAY },
+      { activationDelayMs: 3 * DAY },
+      { renewBeforeMs: 90 * DAY },
+      { keyLifetimeMs: -1 },
+      { maxKeys: 1.5 },
+    ];
+    for (const values of cases) {
+      settings.$testReset();
+      settings.load();
+      settings.$testSet(ProtectSettings, values);
+      dataProtection.configure({ store: new MemoryKeyStore() });
+      const error = (await testTool.rejectionOf(keyRing.refresh())) as DeveloperError;
+      assert.equal(error.code, 'leyyo.protect.invalid-settings', JSON.stringify(values));
+    }
+  });
+
+  test('[1.4.2] missing or wrong master keys are developer errors, without their values', async () => {
+    dataProtection.configure({ store: new MemoryKeyStore() });
+    // Unset: the config load refuses it, like every required key.
+    config.$testReset();
+    config.load({ sources: [testTool.source({})] });
+    const unset = await testTool.rejectionOf(keyRing.refresh());
+    assert.equal((unset as Error).name, 'ConfigLoadError');
+    useMasters(MASTER_A, randomBytes(16).toString('base64'));
+    const error = (await testTool.rejectionOf(keyRing.refresh())) as DeveloperError;
+    assert.equal(error.code, 'leyyo.protect.invalid-master-key');
+    assert.equal(error.params['index'], 1);
+    assert.equal(JSON.stringify(error.params).includes(MASTER_A), false);
+  });
+
+  test('[1.4.3] a ring without a store is a developer error', async () => {
+    assert.equal(await testTool.rejectionCodeOf(keyRing.refresh()), 'leyyo.protect.no-store');
+  });
+});
+
+describe('[1.5] the host', () => {
+  test('[1.5.1] loads the ring at bootstrap and stops at the drain', async () => {
+    vi.useRealTimers();
+    const store = new MemoryKeyStore();
+    dataProtection.configure({ store });
+    const lifecycle = testTool.lifecycle([ProtectionHost]);
+    await lifecycle.start();
+    try {
+      assert.equal(dataProtection.isReady, true);
+      assert.equal(store.records.length, 1);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+});

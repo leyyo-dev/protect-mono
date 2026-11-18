@@ -1,0 +1,118 @@
+import { Injectable, OnBootstrap } from '@leyyo/core';
+import { EntityStoreHost, Repo, repositories, UniqueConflictError } from '@leyyo/entity';
+import {
+  ProtectionHost,
+  type ProtectionKeyChanges,
+  type ProtectionKeyStore,
+  type StoredProtectionKey,
+} from '@leyyo/protect';
+import { ProtectionKey, type ProtectionKeyRecord } from './protection-key.ts';
+
+/** Records read per page when the ring is loaded. */
+const PAGE = 100;
+
+/** Where the keys are kept: `new EntityKeyStore({ store: 'main' })`. */
+export interface EntityKeyStoreOptions {
+  /** The entity store, by name; `main` when missing. */
+  readonly store?: string;
+  /** The collection of the keys; `protection_keys` when missing. */
+  readonly collection?: string;
+}
+
+/** The repository of the keys. */
+class ProtectionKeyRepo extends Repo<ProtectionKeyRecord> {
+  constructor(options: EntityKeyStoreOptions) {
+    super(ProtectionKey, {
+      ...(options.store === undefined ? {} : { store: options.store }),
+      collection: options.collection ?? 'protection_keys',
+      // The ring gives the ids: the next number, so two pods making a key at once collide.
+      ids: 'given',
+      leyyoOwned: true,
+    });
+  }
+}
+
+/**
+ * The key store of data protection on an entity store of `@leyyo/entity`: one record of
+ * `leyyo.protect.ProtectionKey` per key, in the application's own database, next to its data.
+ * Two pods that make a key at once insert the same id; the store's unique id lets one of them in.
+ * `dataProtection.configure({ store: new EntityKeyStore() })`.
+ */
+export class EntityKeyStore implements ProtectionKeyStore {
+  private readonly _options: EntityKeyStoreOptions;
+
+  /** Takes where the keys are kept. */
+  constructor(options: EntityKeyStoreOptions = {}) {
+    this._options = { ...options };
+  }
+
+  /** Every stored key, read page by page. */
+  async list(): Promise<readonly StoredProtectionKey[]> {
+    const out: StoredProtectionKey[] = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await this._repo().list({}, { limit: PAGE, offset, isConsistent: true });
+      out.push(...page.items.map((r) => this._toKey(r)));
+      if (page.items.length < PAGE) {
+        return out;
+      }
+    }
+  }
+
+  /** Inserts the key; `false` when a key has its id already. */
+  async insert(key: StoredProtectionKey): Promise<boolean> {
+    try {
+      await this._repo().insert(this._toRecord(key));
+      return true;
+    } catch (e) {
+      if (e instanceof UniqueConflictError && e.params['field'] === 'id') {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /** Changes a stored key. */
+  async update(id: number, changes: ProtectionKeyChanges): Promise<void> {
+    await this._repo().update(id, changes);
+  }
+
+  /** The repository of the keys, made at its first use. */
+  private _repo(): Repo<ProtectionKeyRecord> {
+    const found = repositories.find(ProtectionKey);
+    return found === undefined
+      ? new ProtectionKeyRepo(this._options)
+      : (found as unknown as Repo<ProtectionKeyRecord>);
+  }
+
+  private _toKey(r: ProtectionKeyRecord): StoredProtectionKey {
+    return {
+      id: r.id,
+      createdAt: r.madeAt,
+      activatesAt: r.activatesAt,
+      expiresAt: r.expiresAt,
+      masterId: r.masterId,
+      wrapped: r.wrapped,
+      ...(r.revokedAt === undefined ? {} : { revokedAt: r.revokedAt }),
+      ...(r.revokeReason === undefined ? {} : { revokeReason: r.revokeReason }),
+    };
+  }
+
+  private _toRecord(key: StoredProtectionKey): Partial<ProtectionKeyRecord> {
+    const { createdAt, ...rest } = key;
+    return { ...rest, madeAt: createdAt };
+  }
+}
+
+/**
+ * Orders the bootstrap: the entity stores open (`EntityStoreHost`) before the key ring is loaded
+ * from them (`ProtectionHost`). Joins the application when the package is imported. Never call it
+ * yourself.
+ */
+@Injectable()
+export class EntityKeyStoreHost {
+  /** Nothing to do; its place in the order is what counts. */
+  @OnBootstrap({ after: [EntityStoreHost], before: [ProtectionHost] })
+  order(): Promise<void> {
+    return Promise.resolve();
+  }
+}

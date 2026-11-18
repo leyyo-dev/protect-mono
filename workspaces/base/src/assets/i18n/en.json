@@ -1,0 +1,8 @@
+{
+  "leyyo.protect.error": {
+    "ProtectedPayloadInvalidError": "A protected payload of the purpose {{purpose}} cannot be read",
+    "ProtectedPayloadExpiredError": "A protected payload of the purpose {{purpose}} expired at {{expiredAt}}",
+    "ProtectionKeyNotFoundError": "The key {{keyId}} of the purpose {{purpose}} is not in the key ring",
+    "ProtectionKeyRevokedError": "The key {{keyId}} of the purpose {{purpose}} is revoked"
+  }
+}
