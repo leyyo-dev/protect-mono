@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /**
  * The master keys of data protection (`PROTECT_MASTER_KEYS`): they encrypt the data keys of the key

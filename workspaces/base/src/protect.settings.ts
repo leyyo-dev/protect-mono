@@ -1,5 +1,5 @@
 import { Field, Settings } from '@leyyo/core';
-import { FQN } from './fqn.ts';
+import { FQN } from './namespace.ts';
 
 /**
  * How the key ring rotates and refreshes; the defaults are those of the ASP.NET Core Data
