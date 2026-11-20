@@ -72,4 +72,19 @@ describe('[2.1] the entity key store', () => {
       await lifecycle.stop();
     }
   });
+
+  test('[2.1.4] a key ring kept in the entity store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
+    const memory = MemoryEntityStore.create().attach();
+    await memory.connect();
+    // leyyo-sample-start: protect#1
+    dataProtection.configure({ store: new EntityKeyStore() });
+    // leyyo-sample-end
+    await keyRing.refresh();
+    const cookie = dataProtection.forPurpose('cookie');
+    const old = cookie.protect('session-7');
+    await keyRing.create();
+    assert.equal(keyRing.keys.length, 2);
+    assert.equal(cookie.unprotect(old), 'session-7');
+    assert.equal(memory.docs('protection_keys').size, 2);
+  });
 });
