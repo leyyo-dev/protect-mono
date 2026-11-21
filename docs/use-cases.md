@@ -28,13 +28,13 @@ dataProtection.configure({ store: new EntityKeyStore() });
 cookieJar.setSigned(ctx, 'sid', sessionId);
 
 // A field stored encrypted, per tenant.
-@Entity('com.acme.billing.Customer', { isolation: ['tenant'] })
+@Entity('velo.billing.Customer', { isolation: ['tenant'] })
 class Customer {
   @Field('leyyo.core.PlainText') @Encrypted() iban!: string;
 }
 
 // Any value of the application, with an end.
-const link = dataProtection.forPurpose('com.acme.account.reset-link').protect(userId, {
+const link = dataProtection.forPurpose('velo.account.reset-link').protect(userId, {
   ttlMs: 900_000,
 });
 ```

@@ -239,7 +239,7 @@ class ProtectorTool {
         'A purpose is a non-empty text of at most 256 characters',
         {
           hint: 'The purpose names what a payload is for; a protector of another purpose cannot read it.',
-          fix: "Name it after its use: dataProtection.forPurpose('com.acme.billing.invoice-link').",
+          fix: "Name it after its use: dataProtection.forPurpose('velo.billing.invoice-link').",
         },
       );
     }

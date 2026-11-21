@@ -11,7 +11,7 @@ authenticated, readable only by the same application with the same purpose, and 
 after the keys rotate. The application never handles a key: it asks for a protector of a purpose.
 
 ```ts
-const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const links = dataProtection.forPurpose('velo.account.reset-link');
 const token = links.protect(userId, { ttlMs: 900_000 });
 const id = links.unprotect(token); // ProtectedPayloadExpiredError after 15 minutes
 ```

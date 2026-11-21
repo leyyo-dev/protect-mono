@@ -62,7 +62,7 @@ class DataProtectionImpl implements DataProtection {
   }
 }
 
-/** Data protection of the process: `dataProtection.forPurpose('com.acme.invite').protect(id)`. */
+/** Data protection of the process: `dataProtection.forPurpose('velo.invite').protect(id)`. */
 export const dataProtection: DataProtection = new DataProtectionImpl();
 
 // Found by the packages that have @leyyo/protect as an optional peer, without importing it.

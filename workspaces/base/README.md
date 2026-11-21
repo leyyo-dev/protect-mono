@@ -59,11 +59,11 @@ makes the next key in time.
 ## Protect
 
 ```ts
-const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const links = dataProtection.forPurpose('velo.account.reset-link');
 const token = links.protect(userId, { ttlMs: 900_000 }); // base64url, safe in a URL
 links.unprotect(token); // userId
 
-const perTenant = dataProtection.forPurpose('com.acme.export').forPurpose(`tenant=${tenantId}`);
+const perTenant = dataProtection.forPurpose('velo.export').forPurpose(`tenant=${tenantId}`);
 perTenant.protectBytes(buffer);
 ```
 
@@ -80,11 +80,11 @@ A value that must stay readable (the path and query of a link) is signed instead
 under a key of the ring, with the key id and the end inside the signature.
 
 ```ts
-const links = dataProtection.forPurpose('com.acme.newsletter.unsubscribe-link');
-const signature = links.sign('/newsletters/unsubscribe?email=a%40acme.example', {
+const links = dataProtection.forPurpose('velo.newsletter.unsubscribe-link');
+const signature = links.sign('/newsletters/unsubscribe?email=a%40velo.example', {
   ttlMs: 86_400_000,
 });
-links.verify('/newsletters/unsubscribe?email=a%40acme.example', signature); // throws when it fails
+links.verify('/newsletters/unsubscribe?email=a%40velo.example', signature); // throws when it fails
 ```
 
 `verify` throws the errors of `unprotect` below; `@leyyo/server` signs the links of its routes
@@ -102,7 +102,7 @@ keyRing.keys; // id, createdAt, activatesAt, expiresAt, revokedAt, masterId; nev
 keyRing.defaultKey; // the key that protects now
 await keyRing.revoke(3, 'leaked in a log'); // its payloads fail; a new default at once
 await keyRing.rewrap(); // after a new master key was put first in PROTECT_MASTER_KEYS
-keyRing.onChange((keys) => broker.publish('com.acme.keys-changed', {})); // tell the other pods
+keyRing.onChange((keys) => broker.publish('velo.keys-changed', {})); // tell the other pods
 ```
 
 `ProtectSettings` (`leyyo.protect.ProtectSettings` in the settings files): `keyLifetimeMs` (90

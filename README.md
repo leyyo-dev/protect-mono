@@ -45,7 +45,7 @@ The design is in [`docs/design.md`](docs/design.md), the later work in
 
 ```ts
 dataProtection.configure({ store: new EntityKeyStore() }); // PROTECT_MASTER_KEYS from the secrets
-const links = dataProtection.forPurpose('com.acme.account.reset-link');
+const links = dataProtection.forPurpose('velo.account.reset-link');
 const token = links.protect(userId, { ttlMs: 900_000 });
 links.unprotect(token); // userId; ProtectedPayloadExpiredError after 15 minutes
 ```
