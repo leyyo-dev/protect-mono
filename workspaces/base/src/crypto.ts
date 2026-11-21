@@ -45,7 +45,6 @@ interface OpenedPayload {
   readonly expiresAt?: number;
   readonly data: Buffer;
 }
-
 /**
  * The cryptography of the package: AES-256-GCM with a random 96-bit nonce, and a key per message
  * derived with HKDF-SHA256 from the data key, the purposes and a random 128-bit key modifier.
@@ -64,8 +63,62 @@ interface OpenedPayload {
  * @see RFC 5869
  * @internal
  */
-class ProtectCrypto {
+export interface ProtectCrypto {
   /** Encrypts `data` for the purposes with the data key `key` of the id `keyId`. */
+  seal(
+    key: Buffer,
+    keyId: number,
+    purposes: readonly string[],
+    data: Uint8Array,
+    expiresAt?: number,
+  ): Buffer;
+  /** The key id of a payload; `undefined` when it is not a payload of this format. */
+  keyIdOf(payload: Uint8Array): number | undefined;
+  /** Decrypts a payload; `undefined` when it is not authentic for this key and these purposes. */
+  open(key: Buffer, purposes: readonly string[], payload: Uint8Array): OpenedPayload | undefined;
+  /**
+   * Wraps a data key with a master key (AES-256-GCM); the additional data binds it to the id and
+   * the times of its key, so a wrapped key cannot be moved to another record of the store.
+   */
+  wrap(master: Buffer, key: Buffer, binding: string): string;
+  /** Unwraps a data key; `undefined` when the master key or the binding does not fit. */
+  unwrap(master: Buffer, wrapped: string, binding: string): Buffer | undefined;
+  /**
+   * The id of a master key: 8 bytes of HKDF-SHA256 of it, in base64url. It names the master key
+   * that wrapped a stored key without revealing anything of the master key.
+   */
+  masterIdOf(master: Buffer): string;
+  /**
+   * Signs `data` for the purposes with the data key `key` of the id `keyId`: HMAC-SHA256 under a
+   * key derived with HKDF-SHA256 from the data key and the purposes (info `leyyo.protect.v1.mac`
+   * and every purpose with its length; no salt, so the same key and purposes give the same MAC
+   * key). A signature (version 1) is, in bytes:
+   * `version (1, 0x81) | key id (4, big-endian) | flags (1) | [end (8, ms, big-endian)] | mac (32)`;
+   * the MAC covers the header and the data, so neither the key id nor the end can be changed.
+   * @see RFC 2104
+   * @see RFC 5869
+   */
+  sign(
+    key: Buffer,
+    keyId: number,
+    purposes: readonly string[],
+    data: Uint8Array,
+    expiresAt?: number,
+  ): Buffer;
+  /** A signature taken apart; `undefined` when it is not a signature of this format. */
+  signatureOf(signature: Uint8Array): SignatureParts | undefined;
+  /** Whether the MAC of a signature taken apart holds for `data`, compared in constant time. */
+  isAuthentic(
+    key: Buffer,
+    purposes: readonly string[],
+    parts: SignatureParts,
+    data: Uint8Array,
+  ): boolean;
+  /** A new random data key. */
+  newKey(): Buffer;
+}
+
+class ProtectCryptoImpl implements ProtectCrypto {
   seal(
     key: Buffer,
     keyId: number,
@@ -93,7 +146,6 @@ class ProtectCrypto {
     return Buffer.concat([header, body, cipher.getAuthTag()]);
   }
 
-  /** The key id of a payload; `undefined` when it is not a payload of this format. */
   keyIdOf(payload: Uint8Array): number | undefined {
     if (payload.length < HEADER + 1 + TAG || payload[0] !== PAYLOAD_VERSION) {
       return undefined;
@@ -101,7 +153,6 @@ class ProtectCrypto {
     return Buffer.from(payload.buffer, payload.byteOffset, payload.length).readUInt32BE(1);
   }
 
-  /** Decrypts a payload; `undefined` when it is not authentic for this key and these purposes. */
   open(key: Buffer, purposes: readonly string[], payload: Uint8Array): OpenedPayload | undefined {
     const bytes = Buffer.from(payload.buffer, payload.byteOffset, payload.length);
     const keyId = this.keyIdOf(bytes);
@@ -135,10 +186,6 @@ class ProtectCrypto {
     }
   }
 
-  /**
-   * Wraps a data key with a master key (AES-256-GCM); the additional data binds it to the id and
-   * the times of its key, so a wrapped key cannot be moved to another record of the store.
-   */
   wrap(master: Buffer, key: Buffer, binding: string): string {
     const nonce = randomBytes(NONCE);
     const cipher = createCipheriv('aes-256-gcm', master, nonce);
@@ -147,7 +194,6 @@ class ProtectCrypto {
     return Buffer.concat([nonce, body, cipher.getAuthTag()]).toString('base64url');
   }
 
-  /** Unwraps a data key; `undefined` when the master key or the binding does not fit. */
   unwrap(master: Buffer, wrapped: string, binding: string): Buffer | undefined {
     const bytes = Buffer.from(wrapped, 'base64url');
     if (bytes.length !== NONCE + KEY_BYTES + TAG) {
@@ -166,26 +212,12 @@ class ProtectCrypto {
     }
   }
 
-  /**
-   * The id of a master key: 8 bytes of HKDF-SHA256 of it, in base64url. It names the master key
-   * that wrapped a stored key without revealing anything of the master key.
-   */
   masterIdOf(master: Buffer): string {
     return Buffer.from(
       hkdfSync('sha256', master, Buffer.alloc(0), 'leyyo.protect.v1.master-id', 8),
     ).toString('base64url');
   }
 
-  /**
-   * Signs `data` for the purposes with the data key `key` of the id `keyId`: HMAC-SHA256 under a
-   * key derived with HKDF-SHA256 from the data key and the purposes (info `leyyo.protect.v1.mac`
-   * and every purpose with its length; no salt, so the same key and purposes give the same MAC
-   * key). A signature (version 1) is, in bytes:
-   * `version (1, 0x81) | key id (4, big-endian) | flags (1) | [end (8, ms, big-endian)] | mac (32)`;
-   * the MAC covers the header and the data, so neither the key id nor the end can be changed.
-   * @see RFC 2104
-   * @see RFC 5869
-   */
   sign(
     key: Buffer,
     keyId: number,
@@ -203,7 +235,6 @@ class ProtectCrypto {
     return Buffer.concat([header, this._mac(key, purposes, header, data)]);
   }
 
-  /** A signature taken apart; `undefined` when it is not a signature of this format. */
   signatureOf(signature: Uint8Array): SignatureParts | undefined {
     const bytes = Buffer.from(signature.buffer, signature.byteOffset, signature.length);
     if (bytes.length < SIGNATURE_HEADER + MAC || bytes[0] !== SIGNATURE_VERSION) {
@@ -222,7 +253,6 @@ class ProtectCrypto {
       : { keyId, header, mac };
   }
 
-  /** Whether the MAC of a signature taken apart holds for `data`, compared in constant time. */
   isAuthentic(
     key: Buffer,
     purposes: readonly string[],
@@ -232,7 +262,6 @@ class ProtectCrypto {
     return timingSafeEqual(this._mac(key, purposes, parts.header, data), parts.mac);
   }
 
-  /** A new random data key. */
   newKey(): Buffer {
     return randomBytes(KEY_BYTES);
   }
@@ -272,4 +301,4 @@ class ProtectCrypto {
  * The cryptography of the package.
  * @internal
  */
-export const protectCrypto = new ProtectCrypto();
+export const protectCrypto: ProtectCrypto = new ProtectCryptoImpl();

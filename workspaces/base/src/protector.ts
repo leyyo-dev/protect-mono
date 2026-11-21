@@ -217,21 +217,30 @@ class ProtectorImpl implements Protector {
     );
   }
 }
-
 /**
  * Checks shared by the protectors.
  * @internal
  */
-class ProtectorTool {
+export interface ProtectorTool {
   /** A new protector of one purpose. */
-  of(purpose: string): Protector {
-    return new ProtectorImpl([this.checkPurpose(purpose)]);
-  }
-
+  of(purpose: string): Protector;
   /**
    * A purpose: a non-empty text of at most 256 characters.
    * @throws {DeveloperError} `leyyo.protect.invalid-purpose`.
    */
+  checkPurpose(purpose: string): string;
+  /**
+   * The ring is loaded.
+   * @throws {DeveloperError} `leyyo.protect.not-ready`.
+   */
+  checkReady(): void;
+}
+
+class ProtectorToolImpl implements ProtectorTool {
+  of(purpose: string): Protector {
+    return new ProtectorImpl([this.checkPurpose(purpose)]);
+  }
+
   checkPurpose(purpose: string): string {
     if (typeof purpose !== 'string' || purpose.trim() === '' || purpose.length > PURPOSE_MAX) {
       throw new DeveloperError(
@@ -246,10 +255,6 @@ class ProtectorTool {
     return purpose;
   }
 
-  /**
-   * The ring is loaded.
-   * @throws {DeveloperError} `leyyo.protect.not-ready`.
-   */
   checkReady(): void {
     if (!keyRing.isLoaded) {
       throw new DeveloperError(
@@ -268,4 +273,4 @@ class ProtectorTool {
  * Checks shared by the protectors.
  * @internal
  */
-export const protectorTool = new ProtectorTool();
+export const protectorTool: ProtectorTool = new ProtectorToolImpl();
