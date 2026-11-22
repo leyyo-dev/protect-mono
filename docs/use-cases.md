@@ -49,3 +49,5 @@ const link = dataProtection.forPurpose('velo.account.reset-link').protect(userId
 - `keyRing.revoke(id)` for a leaked key, `keyRing.rewrap()` for a new master key.
 - Time-limited payloads (`ttlMs`, `expiresAt`) with their own error.
 - Tested without containers: `MemoryKeyStore` of `@leyyo/protect/testing`.
+
+**protect-u8**

@@ -53,8 +53,8 @@ afterEach(async () => {
   settings.$testReset();
 });
 
-describe('[1.2] protect and unprotect', () => {
-  test('[1.2.1] a text makes the round trip as base64url', async () => {
+describe('protect and unprotect', () => {
+  test('[protect-t12] a text makes the round trip as base64url', async () => {
     await ready();
     const cookie = dataProtection.forPurpose('caller.cookie');
     const payload = cookie.protect('session=42; ü');
@@ -63,14 +63,14 @@ describe('[1.2] protect and unprotect', () => {
     assert.notEqual(cookie.protect('x'), cookie.protect('x'), 'a random nonce per payload');
   });
 
-  test('[1.2.2] bytes make the round trip', async () => {
+  test('[protect-t13] bytes make the round trip', async () => {
     await ready();
     const p = dataProtection.forPurpose('files');
     const bytes = randomBytes(100);
     assert.deepEqual(p.unprotectBytes(p.protectBytes(bytes)), bytes);
   });
 
-  test('[1.2.3] a payload of another purpose is invalid', async () => {
+  test('[protect-t14] a payload of another purpose is invalid', async () => {
     await ready();
     const payload = dataProtection.forPurpose('caller.cookie').protect('x');
     const error = testTool.errorOf(() =>
@@ -80,7 +80,7 @@ describe('[1.2] protect and unprotect', () => {
     assert.equal(error.params['purpose'], 'caller.csrf');
   });
 
-  test('[1.2.4] nested purposes read only their own chain', async () => {
+  test('[protect-t15] nested purposes read only their own chain', async () => {
     await ready();
     const a = dataProtection.forPurpose('a');
     const ab = a.forPurpose('b');
@@ -101,7 +101,7 @@ describe('[1.2] protect and unprotect', () => {
     );
   });
 
-  test('[1.2.5] a changed, cut or foreign payload is invalid', async () => {
+  test('[protect-t16] a changed, cut or foreign payload is invalid', async () => {
     await ready();
     const p = dataProtection.forPurpose('t');
     const bytes = p.protectBytes(Buffer.from('hello'));
@@ -126,7 +126,7 @@ describe('[1.2] protect and unprotect', () => {
     assert.ok(testTool.errorOf(() => p.unprotect('')) instanceof ProtectedPayloadInvalidError);
   });
 
-  test('[1.2.6] a payload of a key the ring does not know fails and reloads the ring', async () => {
+  test('[protect-t17] a payload of a key the ring does not know fails and reloads the ring', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');
     const bytes = p.protectBytes(Buffer.from('x'));
@@ -141,7 +141,7 @@ describe('[1.2] protect and unprotect', () => {
     assert.equal(list.mock.calls.length, 1, 'at most one reload per unknownKeyRefreshMs');
   });
 
-  test('[1.2.7] a payload with a ttl or an end expires', async () => {
+  test('[protect-t18] a payload with a ttl or an end expires', async () => {
     await ready();
     const p = dataProtection.forPurpose('reset-link');
     const short = p.protect('u1', { ttlMs: 60_000 });
@@ -156,7 +156,7 @@ describe('[1.2] protect and unprotect', () => {
     assert.ok(testTool.errorOf(() => p.unprotect(until)) instanceof ProtectedPayloadExpiredError);
   });
 
-  test('[1.2.8] wrong ends and purposes are developer errors', async () => {
+  test('[protect-t19] wrong ends and purposes are developer errors', async () => {
     await ready();
     const p = dataProtection.forPurpose('t');
     assert.equal(
@@ -181,7 +181,7 @@ describe('[1.2] protect and unprotect', () => {
     );
   });
 
-  test('[1.2.9] nothing is protected before the ring is loaded', () => {
+  test('[protect-t20] nothing is protected before the ring is loaded', () => {
     dataProtection.configure({ store: new MemoryKeyStore() });
     assert.equal(dataProtection.isConfigured, true);
     assert.equal(dataProtection.isReady, false);
@@ -191,7 +191,7 @@ describe('[1.2] protect and unprotect', () => {
     );
   });
 
-  test('[1.2.10] the root is found on globalThis by packages that do not import it', () => {
+  test('[protect-t21] the root is found on globalThis by packages that do not import it', () => {
     assert.equal(
       (globalThis as Record<symbol, unknown>)[Symbol.for(DATA_PROTECTION_KEY)],
       dataProtection,
@@ -199,8 +199,8 @@ describe('[1.2] protect and unprotect', () => {
   });
 });
 
-describe('[1.3] the key ring', () => {
-  test('[1.3.1] the first key is active at once, wrapped in the store', async () => {
+describe('the key ring', () => {
+  test('[protect-t22] the first key is active at once, wrapped in the store', async () => {
     const store = await ready();
     const [key] = keyRing.keys;
     assert.equal(keyRing.keys.length, 1);
@@ -220,7 +220,7 @@ describe('[1.3] the key ring', () => {
     ]);
   });
 
-  test('[1.3.2] rotation: a new key before expiry, the default after the delay, old payloads still read', async () => {
+  test('[protect-t23] rotation: a new key before expiry, the default after the delay, old payloads still read', async () => {
     await ready();
     const p = dataProtection.forPurpose('t');
     const old = p.protect('old');
@@ -247,7 +247,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(Buffer.from(fresh, 'base64url').readUInt32BE(1), 2);
   });
 
-  test('[1.3.3] between the expiry and the next activation the latest key still protects', async () => {
+  test('[protect-t24] between the expiry and the next activation the latest key still protects', async () => {
     await ready();
     vi.setSystemTime(START + 89.5 * DAY);
     await keyRing.refresh();
@@ -259,7 +259,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(keyRing.keys.length, 2, 'no key made while the next one waits');
   });
 
-  test('[1.3.4] a ring whose keys all expired gets a key active at once', async () => {
+  test('[protect-t25] a ring whose keys all expired gets a key active at once', async () => {
     await ready();
     vi.setSystemTime(START + 200 * DAY);
     await keyRing.refresh();
@@ -267,7 +267,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(keyRing.defaultKey?.activatesAt, new Date(START + 200 * DAY).toISOString());
   });
 
-  test('[1.3.5] revocation: payloads of the key fail, a new default is made at once', async () => {
+  test('[protect-t26] revocation: payloads of the key fail, a new default is made at once', async () => {
     await ready();
     const p = dataProtection.forPurpose('t');
     const payload = p.protect('x');
@@ -281,7 +281,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(await testTool.rejectionCodeOf(keyRing.revoke(9)), 'leyyo.protect.unknown-key');
   });
 
-  test('[1.3.6] master key rotation: the old master unwraps, the new one wraps, rewrap moves every key', async () => {
+  test('[protect-t27] master key rotation: the old master unwraps, the new one wraps, rewrap moves every key', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');
     const payload = p.protect('x');
@@ -305,7 +305,7 @@ describe('[1.3] the key ring', () => {
     assert.ok(testTool.errorOf(() => p.unprotect(payload)) instanceof ProtectionKeyNotFoundError);
   });
 
-  test('[1.3.7] two pods making the first key at once leave one key and one default', async () => {
+  test('[protect-t28] two pods making the first key at once leave one key and one default', async () => {
     const store = new MemoryKeyStore();
     // Both pods found the store empty and write at once: the first write waits for the second.
     const insert = store.insert.bind(store);
@@ -332,7 +332,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(defaultId(), 1);
   });
 
-  test('[1.3.8] a store that refuses the id makes the pod load the other key', async () => {
+  test('[protect-t29] a store that refuses the id makes the pod load the other key', async () => {
     const store = new MemoryKeyStore();
     const insert = store.insert.bind(store);
     let other: StoredProtectionKey | undefined;
@@ -350,7 +350,7 @@ describe('[1.3] the key ring', () => {
     assert.equal(defaultId(), 1);
   });
 
-  test('[1.3.9] listeners hear of new keys and revocations', async () => {
+  test('[protect-t30] listeners hear of new keys and revocations', async () => {
     const heard: number[][] = [];
     const stop = keyRing.onChange((keys) => heard.push(keys.map((k) => k.id)));
     await ready();
@@ -361,7 +361,7 @@ describe('[1.3] the key ring', () => {
     assert.deepEqual(heard, [[1], [1], [1, 2]]);
   });
 
-  test('[1.3.10] only the newest maxKeys are held', async () => {
+  test('[protect-t31] only the newest maxKeys are held', async () => {
     await ready();
     settings.load();
     settings.$testSet(ProtectSettings, { maxKeys: 2 });
@@ -374,8 +374,8 @@ describe('[1.3] the key ring', () => {
   });
 });
 
-describe('[1.4] settings and config', () => {
-  test('[1.4.1] settings that do not fit together are a developer error', async () => {
+describe('settings and config', () => {
+  test('[protect-t32] settings that do not fit together are a developer error', async () => {
     settings.load();
     const cases: Partial<ProtectSettings>[] = [
       { refreshMs: 3 * DAY },
@@ -394,7 +394,7 @@ describe('[1.4] settings and config', () => {
     }
   });
 
-  test('[1.4.2] missing or wrong master keys are developer errors, without their values', async () => {
+  test('[protect-t33] missing or wrong master keys are developer errors, without their values', async () => {
     dataProtection.configure({ store: new MemoryKeyStore() });
     // Unset: the config load refuses it, like every required key.
     config.$testReset();
@@ -408,13 +408,13 @@ describe('[1.4] settings and config', () => {
     assert.equal(JSON.stringify(error.params).includes(MASTER_A), false);
   });
 
-  test('[1.4.3] a ring without a store is a developer error', async () => {
+  test('[protect-t34] a ring without a store is a developer error', async () => {
     assert.equal(await testTool.rejectionCodeOf(keyRing.refresh()), 'leyyo.protect.no-store');
   });
 });
 
-describe('[1.5] the host', () => {
-  test('[1.5.1] loads the ring at bootstrap and stops at the drain', async () => {
+describe('the host', () => {
+  test('[protect-t35] loads the ring at bootstrap and stops at the drain', async () => {
     vi.useRealTimers();
     const store = new MemoryKeyStore();
     dataProtection.configure({ store });
@@ -429,10 +429,10 @@ describe('[1.5] the host', () => {
   });
 });
 
-describe('[1.6] signatures', () => {
+describe('signatures', () => {
   const LINK = '/v1/newsletters/unsubscribe?email=ayla.demir%40velo.example&list=weekly';
 
-  test('[1.6.1] a text keeps readable and its signature holds', async () => {
+  test('[protect-t36] a text keeps readable and its signature holds', async () => {
     await ready();
     const links = dataProtection.forPurpose('velo.notification.unsubscribe-link');
     const signature = links.sign(LINK);
@@ -443,7 +443,7 @@ describe('[1.6] signatures', () => {
     });
   });
 
-  test('[1.6.2] another text, another purpose, a changed or foreign signature is invalid', async () => {
+  test('[protect-t37] another text, another purpose, a changed or foreign signature is invalid', async () => {
     await ready();
     const links = dataProtection.forPurpose('velo.notification.unsubscribe-link');
     const signature = links.sign(LINK);
@@ -509,7 +509,7 @@ describe('[1.6] signatures', () => {
     );
   });
 
-  test('[1.6.3] a signature with an end is refused after it, and its end cannot be moved', async () => {
+  test('[protect-t38] a signature with an end is refused after it, and its end cannot be moved', async () => {
     await ready();
     const links = dataProtection.forPurpose('velo.account.verify-email');
     const signature = links.sign(LINK, { ttlMs: 60_000 });
@@ -537,7 +537,7 @@ describe('[1.6] signatures', () => {
     );
   });
 
-  test('[1.6.4] a signature of an older key holds after rotation, not after its revocation', async () => {
+  test('[protect-t39] a signature of an older key holds after rotation, not after its revocation', async () => {
     await ready();
     const links = dataProtection.forPurpose('t');
     const signature = links.sign(LINK);
@@ -560,7 +560,7 @@ describe('[1.6] signatures', () => {
     );
   });
 
-  test('[1.6.5] nothing is signed or checked before the ring is loaded', () => {
+  test('[protect-t40] nothing is signed or checked before the ring is loaded', () => {
     dataProtection.configure({ store: new MemoryKeyStore() });
     const links = dataProtection.forPurpose('t');
     assert.equal(

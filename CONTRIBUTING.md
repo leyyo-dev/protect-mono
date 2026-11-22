@@ -27,8 +27,8 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.protect`), made with 
 
 ## Tests
 
-- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
-  (`[1.1.2] ...`).
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, named by their id
+  (`[protect-t12] ...`, numbers from `commands/next-id.cjs` of leyyo/common-mono).
 - `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
   (`import { strict as assert } from 'node:assert'`). Never Vitest's `expect`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).

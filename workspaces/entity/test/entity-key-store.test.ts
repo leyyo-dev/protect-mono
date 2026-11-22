@@ -23,8 +23,8 @@ afterEach(async () => {
   settings.$testReset();
 });
 
-describe('[2.1] the entity key store', () => {
-  test('[2.1.1] keeps the keys as records, wrapped, and reads them back', async () => {
+describe('the entity key store', () => {
+  test('[protect-t41] keeps the keys as records, wrapped, and reads them back', async () => {
     const memory = MemoryEntityStore.create().attach();
     await memory.connect();
     const store = new EntityKeyStore();
@@ -43,7 +43,7 @@ describe('[2.1] the entity key store', () => {
     assert.equal((await store.list()).find((k) => k.id === 2)?.revokeReason, 'test');
   });
 
-  test('[2.1.2] a second insert of an id is refused, not thrown', async () => {
+  test('[protect-t42] a second insert of an id is refused, not thrown', async () => {
     const memory = MemoryEntityStore.create().attach();
     await memory.connect();
     const store = new EntityKeyStore({ collection: 'keys' });
@@ -60,7 +60,7 @@ describe('[2.1] the entity key store', () => {
     assert.equal((await store.list())[0]?.wrapped, 'w');
   });
 
-  test('[2.1.3] the ring is loaded at bootstrap after the entity stores opened', async () => {
+  test('[protect-t43] the ring is loaded at bootstrap after the entity stores opened', async () => {
     MemoryEntityStore.create().attach();
     dataProtection.configure({ store: new EntityKeyStore() });
     const lifecycle = testTool.lifecycle([ProtectionHost, EntityKeyStoreHost, EntityStoreHost]);
@@ -73,7 +73,7 @@ describe('[2.1] the entity key store', () => {
     }
   });
 
-  test('[2.1.4] a key ring kept in the entity store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
+  test('[protect-t44] a key ring kept in the entity store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
     const memory = MemoryEntityStore.create().attach();
     await memory.connect();
     // leyyo-sample-start: protect#1
