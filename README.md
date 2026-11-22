@@ -36,7 +36,7 @@ tokens, links with a token and sensitive fields of records. Built on 2026-11-18 
 todo [49]. Each workspace versions on its own.
 
 The design is in [`docs/design.md`](docs/design.md), the later work in
-[`docs/todo.md`](docs/todo.md), the stories in [`docs/use-cases.md`](docs/use-cases.md).
+`docs/todo.md` of leyyo/common-mono, the stories in [`docs/use-cases.md`](docs/use-cases.md).
 
 | Workspace | Folder              | Package                 | What it is                                                             |
 | --------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
