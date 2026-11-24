@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-entity",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Key store of @leyyo/protect on @leyyo/entity: the keys of the data protection ring as records of an entity, in the application's entity store",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/protect-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/protect-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/protect-mono/issues"
+    "url": "https://github.com/leyyo-dev/protect-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/protect-mono.git",
+    "url": "git+https://github.com/leyyo-dev/protect-mono.git",
     "directory": "workspaces/entity"
   },
   "license": "ISC",
