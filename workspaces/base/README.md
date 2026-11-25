@@ -123,6 +123,28 @@ class MyKeyStore implements ProtectionKeyStore {
 }
 ```
 
+`ProtectionHost` loads the ring at bootstrap, so the store must be readable by then. A store on a
+pool that opens in the same stage (SQL, a document store) orders itself with a host of its own:
+after the pool, and after its migrations when they make the table, before `ProtectionHost`.
+Without it the load runs first and fails with the pool's unavailable error (`SqlUnavailableError`).
+
+```ts
+import { Injectable, OnBootstrap } from '@leyyo/core';
+import { ProtectionHost } from '@leyyo/protect';
+import { SqlMigrateHost } from '@leyyo/sql-migrate'; // or SqlHost of @leyyo/sql without migrations
+
+@Injectable()
+export class KeyStoreOrder {
+  /** Nothing to do; its place in the order is what counts. */
+  @OnBootstrap({ after: [SqlMigrateHost], before: [ProtectionHost] })
+  order(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+```
+
+`@leyyo/protect-entity` does this for the entity stores (`EntityKeyStoreHost`).
+
 ## Tests
 
 ```ts
