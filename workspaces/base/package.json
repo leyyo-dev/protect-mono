@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "Data protection of the Leyyo platform: protectors by purpose (AES-256-GCM, HKDF-SHA256) over a key ring that rotates, kept in a store and wrapped by master keys, for cookies, tokens and sensitive fields",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
