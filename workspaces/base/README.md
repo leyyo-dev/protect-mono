@@ -87,7 +87,7 @@ const signature = links.sign('/newsletters/unsubscribe?email=a%40velo.example', 
 links.verify('/newsletters/unsubscribe?email=a%40velo.example', signature); // throws when it fails
 ```
 
-`verify` throws the errors of `unprotect` below; `@leyyo/server` signs the links of its routes
+`verify` throws the errors of `unprotect` above; `@leyyo/server` signs the links of its routes
 with it (`signedRoutes`).
 
 None has an HTTP status: the caller decides what a failure means (a cookie that fails is absent).

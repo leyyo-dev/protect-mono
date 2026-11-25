@@ -103,7 +103,8 @@ plaintext = flags (1) | [end, 8 bytes, ms since the epoch, big-endian, when flag
 - The 33 bytes of the header are the additional authenticated data: the version and the key id
   cannot be changed without failing the tag.
 - The end of a time-limited payload is inside the ciphertext: hidden and authenticated.
-- The overhead is 50 bytes (51 + 8 with an end), about 67 characters of base64url.
+- The overhead is 50 bytes (header 33, flags 1, tag 16), 58 with an end (8 more), about 67
+  characters of base64url (78 with an end).
 - The key id lets a payload find its key after any number of rotations.
 
 ### Signatures (version 1, added 2026-11-18)

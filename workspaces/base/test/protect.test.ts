@@ -70,6 +70,16 @@ describe('protect and unprotect', () => {
     assert.deepEqual(p.unprotectBytes(p.protectBytes(bytes)), bytes);
   });
 
+  test('[protect-t46] a payload adds 50 bytes, 58 with an end (design section 5)', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('files');
+    const bytes = randomBytes(100);
+    assert.equal(p.protectBytes(bytes).length, 100 + 50);
+    assert.equal(p.protectBytes(bytes, { ttlMs: DAY }).length, 100 + 58);
+    assert.equal(p.protect('').length, 67, 'base64url characters');
+    assert.equal(p.protect('', { ttlMs: DAY }).length, 78);
+  });
+
   test('[protect-t14] a payload of another purpose is invalid', async () => {
     await ready();
     const payload = dataProtection.forPurpose('caller.cookie').protect('x');

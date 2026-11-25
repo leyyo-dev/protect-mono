@@ -511,22 +511,24 @@ export const keyRing: KeyRing = keyRingImpl;
  */
 export const ringAccess = {
   /**
-   *
+   * The key to protect and sign with now, with its material: the default key, else the latest key
+   * that was active (warned once); `undefined` while the ring holds no key. Used by `Protector`.
    */
   current: () => keyRingImpl.current(),
   /**
-   *
+   * The key of a payload or a signature by its id, with its material and whether it is revoked;
+   * `undefined` for a key the ring does not know, which starts a reload in the background (at most
+   * once per `unknownKeyRefreshMs`). Used by `Protector` to unprotect and verify.
    */
   find: (id: number) => keyRingImpl.find(id),
   /**
-   *
+   * Sets the store the ring loads its keys from and writes new keys to; called by
+   * `dataProtection.configure`.
    */
   useStore: (store: ProtectionKeyStore) => {
     keyRingImpl.useStore(store);
   },
-  /**
-   *
-   */
+  /** Whether a store has been set (`dataProtection.configure`); read by `dataProtection`. */
   hasStore: () => keyRingImpl.hasStore,
 };
 
