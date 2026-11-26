@@ -51,3 +51,7 @@ const link = dataProtection.forPurpose('velo.account.reset-link').protect(userId
 - Tested without containers: `MemoryKeyStore` of `@leyyo/protect/testing`.
 
 **protect-u8**
+
+**protect-e55** protect-t53 — A one-time reset link recorded as used is sent again with its last character changed: Leyyo opens only the one canonical base64url text of a payload or a signature, so the other spellings of the same bytes fail as invalid instead of opening a second time past a record kept by the text; in NestJS a token decoded with `Buffer.from(text, 'base64url')` opens under every spelling
+
+**protect-d56** protect-t54, protect-t27 — A staging master key deployed to production, or the old master removed before `keyRing.rewrap()`: Leyyo refuses to start when no stored key unwraps (`leyyo.protect.master-key-mismatch`) and makes a first key only for an empty store, instead of quietly making a key of its own that the other pods cannot read while every stored cookie and field fails; in NestJS the key is one environment variable and a wrong one is found when decryption fails

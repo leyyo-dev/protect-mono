@@ -90,10 +90,15 @@ links.verify('/newsletters/unsubscribe?email=a%40velo.example', signature); // t
 `verify` throws the errors of `unprotect` above; `@leyyo/server` signs the links of its routes
 with it (`signedRoutes`).
 
+A payload and a signature have one text: `unprotect` and `verify` refuse every other spelling of
+the same bytes (another last character, one more character) as `ProtectedPayloadInvalidError`.
+An application that records the one-time tokens it accepted keys the record on a hash of the
+token's bytes all the same.
+
 None has an HTTP status: the caller decides what a failure means (a cookie that fails is absent).
 Developer errors: `leyyo.protect.not-ready` (before the ring is loaded), `no-store`,
-`no-master-key`, `invalid-master-key`, `invalid-settings`, `invalid-purpose`, `invalid-expiry`,
-`unknown-key`, `key-taken`.
+`no-master-key`, `invalid-master-key`, `master-key-mismatch`, `invalid-settings`,
+`invalid-purpose`, `invalid-expiry`, `unknown-key`, `key-taken`.
 
 ## The key ring
 
@@ -109,6 +114,11 @@ keyRing.onChange((keys) => broker.publish('velo.keys-changed', {})); // tell the
 days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 hour),
 `unknownKeyRefreshMs` (10 s), `maxKeys` (1000); they must hold
 `refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`.
+
+When the store holds keys and none of them unwraps with `PROTECT_MASTER_KEYS` (the master of
+another environment, or the old one removed before `rewrap`), the load fails with
+`leyyo.protect.master-key-mismatch`: the application does not start, and a running ring keeps its
+keys. Only an empty store gets a first key made on its own.
 
 Keys are never deleted by the package; old payloads need them. See `docs/design.md` of the
 repository for the format, the rotation and the threats it covers.

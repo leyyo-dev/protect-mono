@@ -106,6 +106,10 @@ plaintext = flags (1) | [end, 8 bytes, ms since the epoch, big-endian, when flag
 - The overhead is 50 bytes (header 33, flags 1, tag 16), 58 with an end (8 more), about 67
   characters of base64url (78 with an end).
 - The key id lets a payload find its key after any number of rotations.
+- As text, a payload and a signature have one spelling (2026-11-27, protect-48): base64url without
+  padding whose decoded bytes encode back to the same text. Node's decoder ignores the unused low
+  bits of the last character and a trailing lone character, so without the check one payload
+  opened under up to 16 texts.
 
 ### Signatures (version 1, added 2026-11-18)
 
@@ -172,6 +176,13 @@ To rotate: put the new one in front, deploy, call `keyRing.rewrap()` once (it wr
 with the first master key), then remove the old one. A key wrapped by a master key that is no
 longer listed is left out of the ring with an error log.
 
+When the store holds keys and none of them unwraps (2026-11-27, protect-49), the load fails with
+`leyyo.protect.master-key-mismatch` instead: going on would see no active key and make one at once
+under the wrong masters, a fork of the ring whose payloads the other pods, and this pod once the
+configuration is corrected, cannot read, while every stored cookie and field fails. The application
+does not start; a reload of a running ring keeps the keys it held. Only an empty store gets its
+first key on its own.
+
 ## 7. Threats
 
 Covered:
@@ -192,6 +203,8 @@ Not covered:
 - Moving a protected field between two records of the same entity and tenant: the record id is not
   part of the purpose (todo).
 - Replay: a payload stays valid until its end; one-time tokens need a record of their own use.
+  The record holds a hash of the decoded bytes (`Buffer.from(token, 'base64url')`), not the text;
+  only the canonical text opens, but a record keyed on bytes stays right whatever the encoding.
 - Traffic analysis: the length of a payload follows the length of its value.
 
 ## 8. Why not a KMS now (2026-11-18)

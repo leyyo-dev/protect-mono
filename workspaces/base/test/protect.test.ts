@@ -136,6 +136,48 @@ describe('protect and unprotect', () => {
     assert.ok(testTool.errorOf(() => p.unprotect('')) instanceof ProtectedPayloadInvalidError);
   });
 
+  test('[protect-t53] only the canonical base64url text of a payload or a signature opens', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('velo.account.reset-link');
+    const ALPHABET = Array.from({ length: 64 }, (_, index) =>
+      Buffer.from([index << 2])
+        .toString('base64url')
+        .charAt(0),
+    );
+    // Other texts that Buffer.from(text, 'base64url') reads as the same bytes: another last
+    // character (its unused low bits), or one more character.
+    const spellingsOf = (text: string): string[] => {
+      const bytes = Buffer.from(text, 'base64url');
+      return ALPHABET.flatMap((c) => [text.slice(0, -1) + c, text + c]).filter(
+        (t) => t !== text && Buffer.from(t, 'base64url').equals(bytes),
+      );
+    };
+    const payload = p.protect('user-42');
+    const payloadSpellings = spellingsOf(payload);
+    assert.ok(payloadSpellings.length > 0, 'the payload has other spellings');
+    for (const other of payloadSpellings) {
+      assert.ok(
+        testTool.errorOf(() => p.unprotect(other)) instanceof ProtectedPayloadInvalidError,
+        other,
+      );
+    }
+    assert.equal(p.unprotect(payload), 'user-42');
+    const signature = p.sign('/v1/reset?user=42');
+    const signatureSpellings = spellingsOf(signature);
+    assert.ok(signatureSpellings.length > 0, 'the signature has other spellings');
+    for (const other of signatureSpellings) {
+      assert.ok(
+        testTool.errorOf(() => {
+          p.verify('/v1/reset?user=42', other);
+        }) instanceof ProtectedPayloadInvalidError,
+        other,
+      );
+    }
+    assert.doesNotThrow(() => {
+      p.verify('/v1/reset?user=42', signature);
+    });
+  });
+
   test('[protect-t17] a payload of a key the ring does not know fails and reloads the ring', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');
@@ -309,10 +351,20 @@ describe('the key ring', () => {
     assert.equal(keyRing.keys.length, 2);
     assert.equal(p.unprotect(payload), 'x');
     // A key whose master is gone is left out of the ring (logged), its payloads unknown.
-    useMasters(MASTER_A);
+    await keyRing.create({ activatesAt: new Date(START) });
+    const late = p.protect('y');
+    const third = store.records[2];
+    assert.ok(third !== undefined);
+    await store.update(third.id, { masterId: 'gone' });
     await keyRing.load();
-    assert.equal(keyRing.keys.length, 0);
-    assert.ok(testTool.errorOf(() => p.unprotect(payload)) instanceof ProtectionKeyNotFoundError);
+    assert.equal(keyRing.keys.length, 2);
+    assert.ok(testTool.errorOf(() => p.unprotect(late)) instanceof ProtectionKeyNotFoundError);
+    // With every master gone, the load stops instead (protect-t54).
+    useMasters(MASTER_A);
+    assert.equal(
+      await testTool.rejectionCodeOf(keyRing.load()),
+      'leyyo.protect.master-key-mismatch',
+    );
   });
 
   test('[protect-t28] two pods making the first key at once leave one key and one default', async () => {
@@ -416,6 +468,35 @@ describe('settings and config', () => {
     assert.equal(error.code, 'leyyo.protect.invalid-master-key');
     assert.equal(error.params['index'], 1);
     assert.equal(JSON.stringify(error.params).includes(MASTER_A), false);
+  });
+
+  test('[protect-t54] a store whose keys none of the master keys unwraps stops the load, no key is made', async () => {
+    const store = await ready();
+    const p = dataProtection.forPurpose('t');
+    const payload = p.protect('x');
+    // Another environment's master, or the old one removed before rewrap.
+    useMasters(MASTER_B);
+    const error = (await testTool.rejectionOf(keyRing.refresh())) as DeveloperError;
+    assert.equal(error.code, 'leyyo.protect.master-key-mismatch');
+    assert.equal(error.params['keys'], 1);
+    assert.equal(JSON.stringify(error.params).includes(MASTER_A), false);
+    assert.equal(JSON.stringify(error.params).includes(MASTER_B), false);
+    assert.equal(store.records.length, 1, 'no key under the wrong master');
+    assert.equal(keyRing.keys.length, 1, 'the ring keeps what it held');
+    assert.equal(p.unprotect(payload), 'x');
+    // A fresh pod on the wrong master does not start.
+    await testResets.$testRun();
+    useMasters(MASTER_B);
+    dataProtection.configure({ store });
+    assert.equal(
+      await testTool.rejectionCodeOf(keyRing.refresh()),
+      'leyyo.protect.master-key-mismatch',
+    );
+    assert.equal(keyRing.isLoaded, false);
+    assert.equal(store.records.length, 1);
+    // An empty store still gets its first key under any master.
+    await ready(new MemoryKeyStore());
+    assert.equal(keyRing.keys.length, 1);
   });
 
   test('[protect-t34] a ring without a store is a developer error', async () => {

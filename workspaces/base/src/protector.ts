@@ -95,10 +95,11 @@ class ProtectorImpl implements Protector {
   }
 
   unprotect(payload: string): string {
-    if (!PAYLOAD_TEXT.test(payload)) {
+    const bytes = protectorTool.bytesOf(payload);
+    if (bytes === undefined) {
       throw new ProtectedPayloadInvalidError({ purpose: this._label() });
     }
-    return this.unprotectBytes(Buffer.from(payload, 'base64url')).toString('utf8');
+    return this.unprotectBytes(bytes).toString('utf8');
   }
 
   protectBytes(value: Uint8Array, options: ProtectOptions = {}): Buffer {
@@ -153,9 +154,8 @@ class ProtectorImpl implements Protector {
   verify(data: string, signature: string): void {
     protectorTool.checkReady();
     const purpose = this._label();
-    const parts = PAYLOAD_TEXT.test(signature)
-      ? protectCrypto.signatureOf(Buffer.from(signature, 'base64url'))
-      : undefined;
+    const bytes = protectorTool.bytesOf(signature);
+    const parts = bytes === undefined ? undefined : protectCrypto.signatureOf(bytes);
     if (parts === undefined) {
       throw new ProtectedPayloadInvalidError({ purpose });
     }
@@ -234,6 +234,15 @@ export interface ProtectorTool {
    * @throws {DeveloperError} `leyyo.protect.not-ready`.
    */
   checkReady(): void;
+  /**
+   * The bytes of a payload or a signature given as text; `undefined` unless the text is the one
+   * canonical base64url spelling of its bytes. `Buffer.from(text, 'base64url')` ignores the
+   * unused low bits of the last character and a trailing lone character, so without this one
+   * payload would open under up to 16 texts, and a record of used one-time tokens kept by their
+   * text could be replayed with a changed last character.
+   * @see RFC 4648 3.5
+   */
+  bytesOf(text: string): Buffer | undefined;
 }
 
 class ProtectorToolImpl implements ProtectorTool {
@@ -253,6 +262,14 @@ class ProtectorToolImpl implements ProtectorTool {
       );
     }
     return purpose;
+  }
+
+  bytesOf(text: string): Buffer | undefined {
+    if (!PAYLOAD_TEXT.test(text)) {
+      return undefined;
+    }
+    const bytes = Buffer.from(text, 'base64url');
+    return bytes.toString('base64url') === text ? bytes : undefined;
   }
 
   checkReady(): void {

@@ -40,9 +40,12 @@ export interface KeyRing {
   readonly defaultKey: ProtectionKeyInfo | undefined;
   /**
    * Reads the keys from the store, unwrapping each with its master key; a key that cannot be
-   * unwrapped is left out with an error log.
+   * unwrapped is left out with an error log. When the store holds keys and none of them unwraps
+   * (master keys of another environment, or the old one removed before `rewrap`), the load fails
+   * and the ring keeps what it held, so no key is made for the wrong masters.
    * @throws {DeveloperError} `leyyo.protect.no-store`, `leyyo.protect.no-master-key`,
-   * `leyyo.protect.invalid-master-key`, `leyyo.protect.invalid-settings`.
+   * `leyyo.protect.invalid-master-key`, `leyyo.protect.invalid-settings`,
+   * `leyyo.protect.master-key-mismatch`.
    */
   load(): Promise<void>;
   /**
@@ -304,12 +307,28 @@ class KeyRingImpl implements KeyRing {
         leftOut: stored.length - limits.maxKeys,
       });
     }
+    const held = stored.slice(0, limits.maxKeys);
     const keys = new Map<number, RingKey>();
-    for (const s of stored.slice(0, limits.maxKeys)) {
+    for (const s of held) {
       const key = this._unwrap(s, masters);
       if (key !== undefined) {
         keys.set(s.id, key);
       }
+    }
+    if (held.length > 0 && keys.size === 0) {
+      // Going on would make a key under these masters at once: a fork of the ring whose payloads
+      // the other pods, and this one once the configuration is corrected, cannot read.
+      throw new DeveloperError(
+        'leyyo.protect.master-key-mismatch',
+        'No key of the store can be unwrapped with the configured master keys',
+        {
+          keys: held.length,
+          masterIds: [...new Set(held.map((s) => s.masterId))],
+          configuredIds: masters.map((m) => m.id),
+          hint: 'The store holds keys, but PROTECT_MASTER_KEYS has none of the masters that wrapped them (another environment, or the old master removed before keyRing.rewrap()), or the keys were changed in the store.',
+          fix: 'Set PROTECT_MASTER_KEYS to the master keys of this environment; when rotating, keep the old master at the end until keyRing.rewrap() has run.',
+        },
+      );
     }
     this._keys = keys;
     this._isLoaded = true;
