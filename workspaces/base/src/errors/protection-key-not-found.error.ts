@@ -1,4 +1,5 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /**
  * A protected payload names a key the key ring does not hold (another application's key, a key
@@ -6,8 +7,7 @@ import { BaseError, ErrorDef } from '@leyyo/core';
  * protect with. A key created by another pod is found after the next refresh, which this error
  * starts in the background. No HTTP status.
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'The key {{keyId}} of the purpose {{purpose}} is not in the key ring',
-  fqn: 'leyyo.protect.ProtectionKeyNotFoundError',
 })
 export class ProtectionKeyNotFoundError extends BaseError {}

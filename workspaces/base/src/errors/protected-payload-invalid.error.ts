@@ -1,4 +1,5 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /**
  * A protected payload that cannot be read: not a payload of this format (cut, padded, of another
@@ -9,8 +10,7 @@ import { BaseError, ErrorDef } from '@leyyo/core';
  * application's own database, so the caller decides what it means (a cookie that fails is treated
  * as missing; a field that fails is a 500).
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'A protected payload of the purpose {{purpose}} cannot be read',
-  fqn: 'leyyo.protect.ProtectedPayloadInvalidError',
 })
 export class ProtectedPayloadInvalidError extends BaseError {}

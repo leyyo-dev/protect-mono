@@ -1,4 +1,5 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /**
  * A protected payload that was written with an end (`expiresAt` or `ttlMs` of `protect`) and is
@@ -6,8 +7,7 @@ import { BaseError, ErrorDef } from '@leyyo/core';
  * `ProtectedPayloadInvalidError`: the caller decides (a link of a password reset that is too old
  * is a page that says so).
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'A protected payload of the purpose {{purpose}} expired at {{expiredAt}}',
-  fqn: 'leyyo.protect.ProtectedPayloadExpiredError',
 })
 export class ProtectedPayloadExpiredError extends BaseError {}

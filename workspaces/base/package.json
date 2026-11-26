@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Data protection of the Leyyo platform: protectors by purpose (AES-256-GCM, HKDF-SHA256) over a key ring that rotates, kept in a store and wrapped by master keys, for cookies, tokens and sensitive fields",
   "keywords": [
     "leyyo",
@@ -61,9 +61,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.39"
+    "@leyyo/core": "^2.0.92"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.39"
+    "@leyyo/core": "^2.0.92"
   }
 }
