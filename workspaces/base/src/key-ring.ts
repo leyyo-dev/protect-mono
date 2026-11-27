@@ -89,7 +89,7 @@ export interface KeyRing {
 /** A key of the ring with its material. */
 interface RingKey {
   readonly info: ProtectionKeyInfo;
-  readonly material: Buffer;
+  readonly material: Uint8Array;
   readonly activatesAt: number;
   readonly expiresAt: number;
   readonly isRevoked: boolean;
@@ -253,7 +253,7 @@ class KeyRingImpl implements KeyRing {
    * for its activation) the latest key that was active, with a warning once.
    * @internal
    */
-  current(): { readonly id: number; readonly material: Buffer } | undefined {
+  current(): { readonly id: number; readonly material: Uint8Array } | undefined {
     const now = Date.now();
     const found = this._default(now);
     if (found !== undefined && found.expiresAt <= now && !this._warnedExpired.has(found.info.id)) {
@@ -271,7 +271,7 @@ class KeyRingImpl implements KeyRing {
    * reload in the background (at most once per `unknownKeyRefreshMs`).
    * @internal
    */
-  find(id: number): { readonly material: Buffer; readonly isRevoked: boolean } | undefined {
+  find(id: number): { readonly material: Uint8Array; readonly isRevoked: boolean } | undefined {
     const found = this._keys.get(id);
     if (found === undefined && this._store !== undefined && this._isLoaded) {
       const now = Date.now();

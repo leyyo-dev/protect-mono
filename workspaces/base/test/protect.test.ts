@@ -70,6 +70,18 @@ describe('protect and unprotect', () => {
     assert.deepEqual(p.unprotectBytes(p.protectBytes(bytes)), bytes);
   });
 
+  test('[protect-t57] a plain Uint8Array, not a Buffer, makes the round trip', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('files');
+    const bytes = new Uint8Array([0, 1, 2, 250, 255]);
+    const payload = p.protectBytes(bytes);
+    assert.ok(payload instanceof Uint8Array);
+    // A copy into a plain Uint8Array, so unprotectBytes gets no Buffer either.
+    const opened = p.unprotectBytes(new Uint8Array(payload));
+    assert.ok(opened instanceof Uint8Array);
+    assert.deepEqual([...opened], [...bytes]);
+  });
+
   test('[protect-t46] a payload adds 50 bytes, 58 with an end (design section 5)', async () => {
     await ready();
     const p = dataProtection.forPurpose('files');
@@ -181,7 +193,7 @@ describe('protect and unprotect', () => {
   test('[protect-t17] a payload of a key the ring does not know fails and reloads the ring', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');
-    const bytes = p.protectBytes(Buffer.from('x'));
+    const bytes = Buffer.from(p.protectBytes(Buffer.from('x')));
     bytes.writeUInt32BE(77, 1);
     const list = vi.spyOn(store, 'list');
     const error = testTool.errorOf(() => p.unprotectBytes(bytes));

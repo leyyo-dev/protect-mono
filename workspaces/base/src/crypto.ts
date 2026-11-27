@@ -66,7 +66,7 @@ interface OpenedPayload {
 export interface ProtectCrypto {
   /** Encrypts `data` for the purposes with the data key `key` of the id `keyId`. */
   seal(
-    key: Buffer,
+    key: Uint8Array,
     keyId: number,
     purposes: readonly string[],
     data: Uint8Array,
@@ -75,12 +75,16 @@ export interface ProtectCrypto {
   /** The key id of a payload; `undefined` when it is not a payload of this format. */
   keyIdOf(payload: Uint8Array): number | undefined;
   /** Decrypts a payload; `undefined` when it is not authentic for this key and these purposes. */
-  open(key: Buffer, purposes: readonly string[], payload: Uint8Array): OpenedPayload | undefined;
+  open(
+    key: Uint8Array,
+    purposes: readonly string[],
+    payload: Uint8Array,
+  ): OpenedPayload | undefined;
   /**
    * Wraps a data key with a master key (AES-256-GCM); the additional data binds it to the id and
    * the times of its key, so a wrapped key cannot be moved to another record of the store.
    */
-  wrap(master: Buffer, key: Buffer, binding: string): string;
+  wrap(master: Buffer, key: Uint8Array, binding: string): string;
   /** Unwraps a data key; `undefined` when the master key or the binding does not fit. */
   unwrap(master: Buffer, wrapped: string, binding: string): Buffer | undefined;
   /**
@@ -99,7 +103,7 @@ export interface ProtectCrypto {
    * @see RFC 5869
    */
   sign(
-    key: Buffer,
+    key: Uint8Array,
     keyId: number,
     purposes: readonly string[],
     data: Uint8Array,
@@ -109,7 +113,7 @@ export interface ProtectCrypto {
   signatureOf(signature: Uint8Array): SignatureParts | undefined;
   /** Whether the MAC of a signature taken apart holds for `data`, compared in constant time. */
   isAuthentic(
-    key: Buffer,
+    key: Uint8Array,
     purposes: readonly string[],
     parts: SignatureParts,
     data: Uint8Array,
@@ -120,7 +124,7 @@ export interface ProtectCrypto {
 
 class ProtectCryptoImpl implements ProtectCrypto {
   seal(
-    key: Buffer,
+    key: Uint8Array,
     keyId: number,
     purposes: readonly string[],
     data: Uint8Array,
@@ -153,7 +157,11 @@ class ProtectCryptoImpl implements ProtectCrypto {
     return Buffer.from(payload.buffer, payload.byteOffset, payload.length).readUInt32BE(1);
   }
 
-  open(key: Buffer, purposes: readonly string[], payload: Uint8Array): OpenedPayload | undefined {
+  open(
+    key: Uint8Array,
+    purposes: readonly string[],
+    payload: Uint8Array,
+  ): OpenedPayload | undefined {
     const bytes = Buffer.from(payload.buffer, payload.byteOffset, payload.length);
     const keyId = this.keyIdOf(bytes);
     if (keyId === undefined) {
@@ -186,7 +194,7 @@ class ProtectCryptoImpl implements ProtectCrypto {
     }
   }
 
-  wrap(master: Buffer, key: Buffer, binding: string): string {
+  wrap(master: Buffer, key: Uint8Array, binding: string): string {
     const nonce = randomBytes(NONCE);
     const cipher = createCipheriv('aes-256-gcm', master, nonce);
     cipher.setAAD(Buffer.from(binding, 'utf8'));
@@ -219,7 +227,7 @@ class ProtectCryptoImpl implements ProtectCrypto {
   }
 
   sign(
-    key: Buffer,
+    key: Uint8Array,
     keyId: number,
     purposes: readonly string[],
     data: Uint8Array,
@@ -254,7 +262,7 @@ class ProtectCryptoImpl implements ProtectCrypto {
   }
 
   isAuthentic(
-    key: Buffer,
+    key: Uint8Array,
     purposes: readonly string[],
     parts: SignatureParts,
     data: Uint8Array,
@@ -266,14 +274,19 @@ class ProtectCryptoImpl implements ProtectCrypto {
     return randomBytes(KEY_BYTES);
   }
 
-  private _messageKey(key: Buffer, modifier: Buffer, purposes: readonly string[]): Buffer {
+  private _messageKey(key: Uint8Array, modifier: Buffer, purposes: readonly string[]): Buffer {
     return Buffer.from(
       hkdfSync('sha256', key, modifier, this._info('leyyo.protect.v1', purposes), KEY_BYTES),
     );
   }
 
   /** The HMAC-SHA256 of the header and the data, under the MAC key of the purposes. */
-  private _mac(key: Buffer, purposes: readonly string[], header: Buffer, data: Uint8Array): Buffer {
+  private _mac(
+    key: Uint8Array,
+    purposes: readonly string[],
+    header: Buffer,
+    data: Uint8Array,
+  ): Buffer {
     const macKey = Buffer.from(
       hkdfSync('sha256', key, Buffer.alloc(0), this._info('leyyo.protect.v1.mac', purposes), MAC),
     );

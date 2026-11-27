@@ -51,12 +51,12 @@ export interface Protector {
    * Protects bytes.
    * @throws {DeveloperError} like `protect`.
    */
-  protectBytes(value: Uint8Array, options?: ProtectOptions): Buffer;
+  protectBytes(value: Uint8Array, options?: ProtectOptions): Uint8Array;
   /**
    * The bytes of a payload made by `protectBytes` of the same purposes.
    * @throws {ProtectedPayloadInvalidError} like `unprotect`.
    */
-  unprotectBytes(payload: Uint8Array): Buffer;
+  unprotectBytes(payload: Uint8Array): Uint8Array;
   /**
    * A signature of a text that stays readable (a link's path and query): an HMAC-SHA256 of the
    * text with a key derived from the default key of the ring and the purposes, with the key id
@@ -91,7 +91,7 @@ class ProtectorImpl implements Protector {
   }
 
   protect(value: string, options?: ProtectOptions): string {
-    return this.protectBytes(Buffer.from(value, 'utf8'), options).toString('base64url');
+    return this._seal(Buffer.from(value, 'utf8'), options).toString('base64url');
   }
 
   unprotect(payload: string): string {
@@ -99,10 +99,19 @@ class ProtectorImpl implements Protector {
     if (bytes === undefined) {
       throw new ProtectedPayloadInvalidError({ purpose: this._label() });
     }
-    return this.unprotectBytes(bytes).toString('utf8');
+    return this._open(bytes).toString('utf8');
   }
 
-  protectBytes(value: Uint8Array, options: ProtectOptions = {}): Buffer {
+  protectBytes(value: Uint8Array, options?: ProtectOptions): Uint8Array {
+    return this._seal(value, options);
+  }
+
+  unprotectBytes(payload: Uint8Array): Uint8Array {
+    return this._open(payload);
+  }
+
+  /** The payload of `value` as a Node.js buffer, which `protect` writes as base64url. */
+  private _seal(value: Uint8Array, options: ProtectOptions = {}): Buffer {
     protectorTool.checkReady();
     const expiresAt = this._expiryOf(options);
     const key = ringAccess.current();
@@ -112,7 +121,8 @@ class ProtectorImpl implements Protector {
     return protectCrypto.seal(key.material, key.id, this.purposes, value, expiresAt);
   }
 
-  unprotectBytes(payload: Uint8Array): Buffer {
+  /** The bytes of a payload as a Node.js buffer, which `unprotect` reads as UTF-8. */
+  private _open(payload: Uint8Array): Buffer {
     protectorTool.checkReady();
     const purpose = this._label();
     const keyId = protectCrypto.keyIdOf(payload);
