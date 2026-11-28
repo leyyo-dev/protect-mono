@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/protect-entity",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Key store of @leyyo/protect on @leyyo/entity: the keys of the data protection ring as records of an entity, in the application's entity store",
   "keywords": [
     "leyyo",
     "data-protection",
     "key-store",
     "entity",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
