@@ -12,5 +12,7 @@ import { FQN } from '../namespace.ts';
 @Config(FQN.of('ProtectConfig'), { prefix: 'PROTECT', onDemand: true })
 export class ProtectConfig {
   /** The master keys, base64 of 32 bytes each, newest first. */
-  @Field('List<leyyo.core.PlainText>') @Secret() masterKeys!: string[];
+  @Field('List<leyyo.core.PlainText>')
+  @Secret()
+  masterKeys!: string[];
 }

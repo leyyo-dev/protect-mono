@@ -32,19 +32,27 @@ export interface ProtectionKeyRecord extends EntityDocument {
 @Entity('leyyo.protect.ProtectionKey', { softDelete: false })
 export class ProtectionKey {
   /** The id of the key. */
-  @Field('leyyo.core.Integer') id!: number;
+  @Field('leyyo.core.Integer')
+  id!: number;
   /** When the key was made. */
-  @Field('string') madeAt!: string;
+  @Field('string')
+  madeAt!: string;
   /** From when it protects new payloads. */
-  @Field('string') activatesAt!: string;
+  @Field('string')
+  activatesAt!: string;
   /** Until when it protects new payloads. */
-  @Field('string') expiresAt!: string;
+  @Field('string')
+  expiresAt!: string;
   /** When it was revoked. */
-  @Field('string | undefined') revokedAt?: string;
+  @Field('string | undefined')
+  revokedAt?: string;
   /** Why it was revoked. */
-  @Field('string | undefined') revokeReason?: string;
+  @Field('string | undefined')
+  revokeReason?: string;
   /** The id of the master key that wraps it. */
-  @Field('string') masterId!: string;
+  @Field('string')
+  masterId!: string;
   /** The wrapped data key. */
-  @Field('string') wrapped!: string;
+  @Field('string')
+  wrapped!: string;
 }
