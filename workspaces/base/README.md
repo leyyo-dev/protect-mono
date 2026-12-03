@@ -128,7 +128,7 @@ another environment, or the old one removed before `rewrap`), the load fails wit
 `leyyo.protect.master-key-mismatch`: the application does not start, and a running ring keeps its
 keys. Only an empty store gets a first key made on its own.
 
-Keys are never deleted by the package; old payloads need them. See `docs/design.md` of the
+Keys are never deleted by the package; old payloads need them (protect-t59). See `docs/design.md` of the
 repository for the format, the rotation and the threats it covers.
 
 ## A store of your own

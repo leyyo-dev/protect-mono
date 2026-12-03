@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { config, settings, testResets, type DeveloperError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   dataProtection,
   DATA_PROTECTION_KEY,
@@ -444,6 +444,25 @@ describe('the key ring', () => {
     assert.deepEqual(
       keyRing.keys.map((k) => k.id),
       [2, 3],
+    );
+  });
+
+  test('[protect-t59] keys are never deleted from the store: revoked keys and keys past maxKeys stay', async () => {
+    const store = await ready();
+    settings.load();
+    settings.$testSet(ProtectSettings, { maxKeys: 2 });
+    await keyRing.create();
+    await keyRing.revoke(1, 'leaked in a log');
+    await keyRing.create();
+    await keyRing.refresh();
+    assert.ok(!keyRing.keys.some((k) => k.id === 1), 'the ring holds only the newest keys');
+    testMatch.same(
+      store.records.map((r) => [r.id, r.revokeReason]),
+      [
+        [1, 'leaked in a log'],
+        [2, undefined],
+        [3, undefined],
+      ],
     );
   });
 });
