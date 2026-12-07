@@ -1,0 +1,15 @@
+{
+  "leyyo.protect.ProtectConfig": "2.0.0",
+  "leyyo.protect.ProtectConfig.masterKeys": "2.0.0",
+  "leyyo.protect.ProtectSettings": "2.0.0",
+  "leyyo.protect.ProtectSettings.activationDelayMs": "2.0.0",
+  "leyyo.protect.ProtectSettings.keyLifetimeMs": "2.0.0",
+  "leyyo.protect.ProtectSettings.maxKeys": "2.0.0",
+  "leyyo.protect.ProtectSettings.refreshMs": "2.0.0",
+  "leyyo.protect.ProtectSettings.renewBeforeMs": "2.0.0",
+  "leyyo.protect.ProtectSettings.unknownKeyRefreshMs": "2.0.0",
+  "leyyo.protect.ProtectedPayloadExpiredError": "2.0.0",
+  "leyyo.protect.ProtectedPayloadInvalidError": "2.0.0",
+  "leyyo.protect.ProtectionKeyNotFoundError": "2.0.0",
+  "leyyo.protect.ProtectionKeyRevokedError": "2.0.0"
+}

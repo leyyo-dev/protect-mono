@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/protect-entity",
-  "version": "2.0.8",
-  "description": "Key store of @leyyo/protect on @leyyo/entity: the keys of the data protection ring as records of an entity, in the application's entity store",
+  "version": "2.0.9",
+  "description": "Key store of @leyyo/protect on @leyyo/entity: the keys of the data protection ring as records of an entity, in the application's record store",
   "keywords": [
     "leyyo",
     "data-protection",
@@ -34,7 +34,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -57,12 +58,14 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.140",
-    "@leyyo/entity": "^2.0.8",
-    "@leyyo/protect": "^2.0.0"
+    "@leyyo/entity": "^2.0.75",
+    "@leyyo/protect": "^2.0.0",
+    "@leyyo/record": "^0.1.1"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.140",
-    "@leyyo/entity": "^2.0.8",
-    "@leyyo/protect": "*"
+    "@leyyo/entity": "^2.0.75",
+    "@leyyo/protect": "*",
+    "@leyyo/record": "^0.1.1"
   }
 }

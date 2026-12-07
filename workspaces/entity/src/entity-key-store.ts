@@ -1,5 +1,6 @@
 import { Injectable, OnBootstrap } from '@leyyo/core';
-import { EntityStoreHost, Repo, repositories, UniqueConflictError } from '@leyyo/entity';
+import { Repo, repositories, UniqueConflictError } from '@leyyo/entity';
+import { RecordStoreHost } from '@leyyo/record';
 import {
   ProtectionHost,
   type ProtectionKeyChanges,
@@ -13,7 +14,7 @@ const PAGE = 100;
 
 /** Where the keys are kept: `new EntityKeyStore({ store: 'main' })`. */
 export interface EntityKeyStoreOptions {
-  /** The entity store, by name; `main` when missing. */
+  /** The record store, by name; `main` when missing. */
   readonly store?: string;
   /** The collection of the keys; `protection_keys` when missing. */
   readonly collection?: string;
@@ -33,7 +34,7 @@ class ProtectionKeyRepo extends Repo<ProtectionKeyRecord> {
 }
 
 /**
- * The key store of data protection on an entity store of `@leyyo/entity`: one record of
+ * The key store of data protection on a record store of `@leyyo/entity`: one record of
  * `leyyo.protect.ProtectionKey` per key, in the application's own database, next to its data.
  * Two pods that make a key at once insert the same id; the store's unique id lets one of them in.
  * `dataProtection.configure({ store: new EntityKeyStore() })`.
@@ -104,14 +105,14 @@ export class EntityKeyStore implements ProtectionKeyStore {
 }
 
 /**
- * Orders the bootstrap: the entity stores open (`EntityStoreHost`) before the key ring is loaded
+ * Orders the bootstrap: the record stores open (`RecordStoreHost`) before the key ring is loaded
  * from them (`ProtectionHost`). Joins the application when the package is imported. Never call it
  * yourself.
  */
 @Injectable()
 export class EntityKeyStoreHost {
   /** Nothing to do; its place in the order is what counts. */
-  @OnBootstrap({ after: [EntityStoreHost], before: [ProtectionHost] })
+  @OnBootstrap({ after: [RecordStoreHost], before: [ProtectionHost] })
   order(): Promise<void> {
     return Promise.resolve();
   }

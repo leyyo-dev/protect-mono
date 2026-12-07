@@ -39,7 +39,7 @@ a store shared by every pod and wrapped there by master keys from the secrets of
 
 ```sh
 npm i @leyyo/protect @leyyo/core
-npm i @leyyo/protect-entity @leyyo/entity # the keys in the application's entity store
+npm i @leyyo/protect-entity @leyyo/entity # the keys in the application's record store
 ```
 
 ## Set up
@@ -161,7 +161,7 @@ export class KeyStoreOrder {
 }
 ```
 
-`@leyyo/protect-entity` does this for the entity stores (`EntityKeyStoreHost`).
+`@leyyo/protect-entity` does this for the record stores (`EntityKeyStoreHost`).
 
 ## Tests
 

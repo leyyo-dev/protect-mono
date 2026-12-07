@@ -3,8 +3,9 @@ import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { config, settings, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { EntityStoreHost, entityStores, repositories } from '@leyyo/entity';
-import { MemoryEntityStore } from '@leyyo/entity/testing';
+import { repositories } from '@leyyo/entity';
+import { RecordStoreHost, recordStores } from '@leyyo/record';
+import { MemoryRecordStore } from '@leyyo/record/testing';
 import { dataProtection, keyRing, ProtectionHost } from '@leyyo/protect';
 import { EntityKeyStore, EntityKeyStoreHost } from '@leyyo/protect-entity';
 
@@ -17,7 +18,7 @@ beforeEach(() => {
 afterEach(async () => {
   dataProtection.$testReset();
   repositories.$testReset();
-  entityStores.$testReset();
+  recordStores.$testReset();
   await testResets.$testRun();
   config.$testReset();
   settings.$testReset();
@@ -25,7 +26,7 @@ afterEach(async () => {
 
 describe('the entity key store', () => {
   test('[protect-t41] keeps the keys as records, wrapped, and reads them back', async () => {
-    const memory = MemoryEntityStore.create().attach();
+    const memory = MemoryRecordStore.create().attach();
     await memory.connect();
     const store = new EntityKeyStore();
     dataProtection.configure({ store });
@@ -44,7 +45,7 @@ describe('the entity key store', () => {
   });
 
   test('[protect-t42] a second insert of an id is refused, not thrown', async () => {
-    const memory = MemoryEntityStore.create().attach();
+    const memory = MemoryRecordStore.create().attach();
     await memory.connect();
     const store = new EntityKeyStore({ collection: 'keys' });
     const key = {
@@ -60,10 +61,10 @@ describe('the entity key store', () => {
     assert.equal((await store.list())[0]?.wrapped, 'w');
   });
 
-  test('[protect-t43] the ring is loaded at bootstrap after the entity stores opened', async () => {
-    MemoryEntityStore.create().attach();
+  test('[protect-t43] the ring is loaded at bootstrap after the record stores opened', async () => {
+    MemoryRecordStore.create().attach();
     dataProtection.configure({ store: new EntityKeyStore() });
-    const lifecycle = testTool.lifecycle([ProtectionHost, EntityKeyStoreHost, EntityStoreHost]);
+    const lifecycle = testTool.lifecycle([ProtectionHost, EntityKeyStoreHost, RecordStoreHost]);
     await lifecycle.start();
     try {
       assert.equal(dataProtection.isReady, true);
@@ -73,8 +74,8 @@ describe('the entity key store', () => {
     }
   });
 
-  test('[protect-t44] a key ring kept in the entity store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
-    const memory = MemoryEntityStore.create().attach();
+  test('[protect-t44] a key ring kept in the record store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
+    const memory = MemoryRecordStore.create().attach();
     await memory.connect();
     // leyyo-sample-start: protect#1
     dataProtection.configure({ store: new EntityKeyStore() });

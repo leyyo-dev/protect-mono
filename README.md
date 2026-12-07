@@ -41,7 +41,7 @@ The design is in [`docs/design.md`](docs/design.md), the later work in
 | Workspace | Folder              | Package                 | What it is                                                             |
 | --------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
 | base      | `workspaces/base`   | `@leyyo/protect`        | protectors, the key ring and its rotation, the host (`x-be-component`) |
-| entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on an entity store of `@leyyo/entity` (`x-be-component`) |
+| entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
 
 ```ts
 dataProtection.configure({ store: new EntityKeyStore() }); // PROTECT_MASTER_KEYS from the secrets

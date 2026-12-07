@@ -17,7 +17,7 @@ fields get TypeORM transformers with one key from an environment variable, forev
 purposes, a store shared by the pods, revocation and expiry are written by every team, if at all.
 
 **What Leyyo offers.** `@leyyo/protect`: protectors by purpose over a key ring kept in the
-application's entity store and wrapped by a master key from its secrets. The cookies of
+application's record store and wrapped by a master key from its secrets. The cookies of
 leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono use it as soon as it is set up.
 
 ```ts

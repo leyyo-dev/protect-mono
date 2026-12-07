@@ -1,0 +1,11 @@
+{
+  "leyyo.protect.ProtectionKey": "2.0.0",
+  "leyyo.protect.ProtectionKey.activatesAt": "2.0.0",
+  "leyyo.protect.ProtectionKey.expiresAt": "2.0.0",
+  "leyyo.protect.ProtectionKey.id": "2.0.0",
+  "leyyo.protect.ProtectionKey.madeAt": "2.0.0",
+  "leyyo.protect.ProtectionKey.masterId": "2.0.0",
+  "leyyo.protect.ProtectionKey.revokeReason": "2.0.0",
+  "leyyo.protect.ProtectionKey.revokedAt": "2.0.0",
+  "leyyo.protect.ProtectionKey.wrapped": "2.0.0"
+}

@@ -17,7 +17,7 @@ const id = links.unprotect(token); // ProtectedPayloadExpiredError after 15 minu
 ```
 
 The first version covers the protector API, the key ring with its rotation, the store contract
-with a memory store and an entity store, and its first users: the cookies and CSRF tokens of
+with a memory store and a record store, and its first users: the cookies and CSRF tokens of
 leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
 
 ## 2. Packages
@@ -28,7 +28,7 @@ leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
 | `@leyyo/protect-entity` | `workspaces/entity` | `EntityKeyStore`: the keys as records of `leyyo.protect.ProtectionKey`        |
 
 The memory store is `MemoryKeyStore` of `@leyyo/protect/testing`, as the memory drivers of the
-other areas are (`@leyyo/entity/testing`). The entity store is a package of its own (`prd.5.2`):
+other areas are (`@leyyo/entity/testing`). The record store is a package of its own (`prd.5.2`):
 `@leyyo/protect` stays free of `@leyyo/entity`, so an application that keeps its keys elsewhere (a
 store of its own, later a KMS) loads no entity code.
 

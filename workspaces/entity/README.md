@@ -39,7 +39,7 @@ Stability: stable — follows semantic versioning from 1.0.
 
 # @leyyo/protect-entity
 
-The key store of `@leyyo/protect` on an entity store of `@leyyo/entity`: every key of the data
+The key store of `@leyyo/protect` on a record store of `@leyyo/entity`: every key of the data
 protection ring is a record of the entity `leyyo.protect.ProtectionKey` (its data key wrapped by a
 master key), in the application's own database, next to its data.
 
@@ -63,5 +63,5 @@ dataProtection.configure({ store: new EntityKeyStore({ store: 'secure', collecti
 - Two pods that make a key at once insert the same id; the unique id lets one in, the other loads
   it.
 - `EntityKeyStoreHost` joins the lifecycle when the package is imported: at bootstrap it orders
-  the entity stores (`EntityStoreHost`) before the key ring (`ProtectionHost`).
+  the record stores (`RecordStoreHost`) before the key ring (`ProtectionHost`).
 - The record keeps the key's creation time in `madeAt`; `createdAt` is the repository's own.

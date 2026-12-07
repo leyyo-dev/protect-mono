@@ -26,7 +26,7 @@ export interface ProtectionKeyRecord extends EntityDocument {
 
 /**
  * The entity of the keys of the data protection ring (`leyyo.protect.ProtectionKey`). Where its
- * records live is the application's entity store (`new EntityKeyStore({ store })`);
+ * records live is the application's record store (`new EntityKeyStore({ store })`);
  * `leyyo run entity.schema` creates its collection.
  */
 @Entity('leyyo.protect.ProtectionKey', { softDelete: false })
