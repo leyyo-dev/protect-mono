@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.12 (2026-12-11)
+
+protect: no ring in a dry run of a schema task; ProtectionKey.masterId is a plain id; README test ids
+
 ## 2.0.11 (2026-12-11)
 
 protect-entity: protect-t65 runs again on @leyyo/entity 2.0.92

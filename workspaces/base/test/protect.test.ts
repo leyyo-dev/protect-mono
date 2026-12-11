@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, settings, testResets, type DeveloperError } from '@leyyo/core';
+import { config, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   dataProtection,
@@ -583,6 +583,20 @@ describe('the host', () => {
     } finally {
       await lifecycle.stop();
     }
+  });
+
+  test('[protect-t66] loads no ring in a dry run of a schema task, whose collection may not exist yet', async () => {
+    vi.useRealTimers();
+    const store = new MemoryKeyStore();
+    dataProtection.attach('main', store);
+    tasks.$testRequest('core.schema', ['--dry-run']);
+    onTestFinished(() => {
+      tasks.$testReset();
+    });
+    // The task runs in the start and shuts the application down after it.
+    await testTool.lifecycle([ProtectionHost]).start();
+    assert.equal(dataProtection.isReady, false);
+    assert.equal(store.records.length, 0);
   });
 });
 

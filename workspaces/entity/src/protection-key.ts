@@ -1,5 +1,5 @@
 import { Field } from '@leyyo/core';
-import { Entity, type EntityDocument } from '@leyyo/entity';
+import { Entity, PlainId, type EntityDocument } from '@leyyo/entity';
 
 /**
  * A key of the data protection ring as it is stored: one record of the entity
@@ -49,8 +49,9 @@ export class ProtectionKey {
   /** Why it was revoked. */
   @Field('string | undefined')
   revokeReason?: string;
-  /** The id of the master key that wraps it. */
+  /** The id of the master key that wraps it (from `PROTECT_MASTER_KEYS`, no entity). */
   @Field('string')
+  @PlainId()
   masterId!: string;
   /** The wrapped data key. */
   @Field('string')

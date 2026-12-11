@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.21 (2026-12-11)
+
+protect: no ring in a dry run of a schema task; ProtectionKey.masterId is a plain id; README test ids
+
 ## 2.0.20 (2026-12-11)
 
 protect: key stores on the store convention

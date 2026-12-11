@@ -1,4 +1,4 @@
-import { Injectable, logger, OnBootstrap, OnDrain, OnReady, settings } from '@leyyo/core';
+import { Injectable, logger, OnBootstrap, OnDrain, OnReady, settings, tasks } from '@leyyo/core';
 import { keyRing } from './key-ring.ts';
 import { ProtectSettings } from './protect.settings.ts';
 
@@ -73,6 +73,14 @@ export class ProtectionHost {
    */
   @OnBootstrap()
   async load(): Promise<void> {
+    // A dry run of a schema task (`leyyo run entity.schema --dry-run`, `core.schema --dry-run`)
+    // only shows the plan and seals nothing; on an empty schema the ring's collection is not made
+    // yet, so loading it would fail the plan of a first deploy.
+    const request = tasks.requested;
+    if (request?.name.endsWith('.schema') === true && request.args.includes('--dry-run')) {
+      log.debug('the key ring is not loaded in a dry run of a schema task', { task: request.name });
+      return;
+    }
     await keyRing.refresh();
     log.debug('the key ring is loaded', {
       keys: keyRing.keys.length,
