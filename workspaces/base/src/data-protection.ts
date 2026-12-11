@@ -222,7 +222,7 @@ class DataProtectionImpl implements DataProtection {
           name,
           environment,
           hint: 'A memory key store loses its keys when the pod ends, so every payload protected with them can no longer be read, and every pod has keys of its own; it runs outside development and test only with a stated reason.',
-          fix: `Attach a store (ProtectEntity.create('${name}').configure({ store: 'main' }).attach() of @leyyo/protect-entity), or state why memory is fine: dataProtection.attachMemory('${name}', { memory: { reason: '...' } }) or PROTECT_MEMORY_REASON.`,
+          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nPROTECT_MEMORY_REASON='one pod'\n(or dataProtection.attachMemory('${name}', { memory: { reason: 'one pod' } })). With several pods, attach a shared store: ProtectEntity.create('${name}').configure({ store: 'main' }).attach() of @leyyo/protect-entity.`,
         },
       );
     }

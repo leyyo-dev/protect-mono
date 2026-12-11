@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-11)
+
+memory refusal: the fix leads with the one-line reason for a single-pod application, the shared store second (common-1872)
+
 ## 2.0.22 (2026-12-11)
 
 protect README: the developer errors as the source has them
