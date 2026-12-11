@@ -111,7 +111,8 @@ An application that records the one-time tokens it accepted keys the record on a
 token's bytes all the same.
 
 None has an HTTP status: the caller decides what a failure means (a cookie that fails is absent).
-Developer errors: `leyyo.protect.not-ready` (before the ring is loaded), `no-store`,
+Developer errors: `leyyo.protect.not-ready` (before the ring is loaded), `no-source` (no key
+store attached under the name), `unknown`, `invalid-name`, `name-taken`, `memory-refused`,
 `no-master-key`, `invalid-master-key`, `master-key-mismatch`, `invalid-settings`,
 `invalid-purpose`, `invalid-expiry`, `unknown-key`, `key-taken`.
 

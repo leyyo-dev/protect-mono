@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-11)
+
+protect README: the developer errors as the source has them
+
 ## 2.0.21 (2026-12-11)
 
 protect: no ring in a dry run of a schema task; ProtectionKey.masterId is a plain id; README test ids
