@@ -38,8 +38,9 @@ export type ProtectionKeyChanges = Partial<
 
 /**
  * Where the keys of the ring are kept, shared by every pod of the application: the record store
- * of `@leyyo/protect-entity`, the memory store of `@leyyo/protect/testing`, or a class of the
- * application. The store is never asked to delete a key: old payloads need their keys.
+ * of `@leyyo/protect-entity` (`ProtectEntity`), a memory store (`dataProtection.attachMemory()`),
+ * or a class of the application (`dataProtection.attach('main', store)`). The store is never
+ * asked to delete a key: old payloads need their keys.
  */
 export interface ProtectionKeyStore {
   /** Every key of the ring. */

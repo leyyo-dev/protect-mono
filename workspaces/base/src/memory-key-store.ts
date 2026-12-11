@@ -1,13 +1,10 @@
-import type {
-  ProtectionKeyChanges,
-  ProtectionKeyStore,
-  StoredProtectionKey,
-} from '../key-store.ts';
+import type { ProtectionKeyChanges, ProtectionKeyStore, StoredProtectionKey } from './key-store.ts';
 
 /**
- * A key store in memory, for tests and samples: `dataProtection.configure({ store: new
- * MemoryKeyStore() })`. Several rings (pods) may share one instance; `records` shows what a real
- * store would hold.
+ * A key store in memory, for tests and samples: `dataProtection.attachMemory()` makes one, and
+ * `dataProtection.attach('main', new MemoryKeyStore())` shares one between rings (pods) of a test;
+ * `records` shows what a real store would hold. Its keys are gone when the process ends, and with
+ * them every payload protected with them.
  */
 export class MemoryKeyStore implements ProtectionKeyStore {
   private readonly _keys = new Map<number, StoredProtectionKey>();

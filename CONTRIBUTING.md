@@ -32,7 +32,8 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.protect`), made with 
 - `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
   (`import { strict as assert } from 'node:assert'`). Never Vitest's `expect`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
-- The key ring is tested on `MemoryKeyStore` of `@leyyo/protect/testing` with a fake clock
+- The key ring is tested on a memory key store (`dataProtection.attachMemory()`, or `MemoryKeyStore`
+  of `@leyyo/protect/testing` attached as `main`) with a fake clock
   (`vi.useFakeTimers({ toFake: ['Date'] })`), the record store on the memory record store of
   `@leyyo/entity/testing`; no container is needed.
 

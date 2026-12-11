@@ -1,6 +1,8 @@
 {
   "leyyo.protect.ProtectConfig": "2.0.0",
   "leyyo.protect.ProtectConfig.masterKeys": "2.0.0",
+  "leyyo.protect.ProtectMemoryConfig": "2.0.0",
+  "leyyo.protect.ProtectMemoryConfig.reason": "2.0.0",
   "leyyo.protect.ProtectSettings": "2.0.0",
   "leyyo.protect.ProtectSettings.activationDelayMs": "2.0.0",
   "leyyo.protect.ProtectSettings.keyLifetimeMs": "2.0.0",

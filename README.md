@@ -44,7 +44,7 @@ The design is in [`docs/design.md`](docs/design.md), the later work in
 | entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
 
 ```ts
-dataProtection.configure({ store: new EntityKeyStore() }); // PROTECT_MASTER_KEYS from the secrets
+ProtectEntity.create().configure({ store: 'main' }).attach(); // PROTECT_MASTER_KEYS from the secrets
 const links = dataProtection.forPurpose('velo.account.reset-link');
 const token = links.protect(userId, { ttlMs: 900_000 });
 links.unprotect(token); // userId; ProtectedPayloadExpiredError after 15 minutes

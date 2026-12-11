@@ -49,11 +49,18 @@ PROTECT_MASTER_KEYS=$(openssl rand -base64 32)   # newest first, separated by ;
 ```
 
 ```ts
-import { dataProtection } from '@leyyo/protect';
-import { EntityKeyStore } from '@leyyo/protect-entity';
+import { ProtectEntity } from '@leyyo/protect-entity';
 
-dataProtection.configure({ store: new EntityKeyStore() });
+ProtectEntity.create().configure({ store: 'main' }).attach(); // the record store 'main'
 ```
+
+The key ring reads the key store `main` (`dataProtection.get()`); a store of the application's own
+is attached with `dataProtection.attach('main', store)`. Without one, the ring keeps its keys in
+memory: in `development` and `test` with a developer warning, elsewhere refused at bootstrap
+(`leyyo.protect.memory-refused`) unless a reason is given,
+`dataProtection.attachMemory('main', { memory: { reason } })` or `PROTECT_MEMORY_REASON`. Memory
+keys are gone when the pod ends, and with them every cookie, field and link protected with them;
+every pod has keys of its own.
 
 `ProtectionHost` joins the lifecycle when the package is imported: it loads the ring at bootstrap
 (the first key is made at once), refreshes it every `ProtectSettings.refreshMs` (one hour) and
@@ -166,12 +173,10 @@ export class KeyStoreOrder {
 ## Tests
 
 ```ts
-import { MemoryKeyStore } from '@leyyo/protect/testing';
-
 config.load({
   sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
 });
-dataProtection.configure({ store: new MemoryKeyStore() });
+dataProtection.attachMemory(); // or attach('main', new MemoryKeyStore()) of @leyyo/protect/testing
 await keyRing.refresh();
 ```
 

@@ -1,11 +1,13 @@
 import './guard.ts';
 
+export { ProtectMemoryConfig } from './config/protect-memory.config.ts';
 export { ProtectConfig } from './config/protect.config.ts';
 export {
   dataProtection,
+  DATA_PROTECTION_DEFAULT_NAME,
   DATA_PROTECTION_KEY,
   type DataProtection,
-  type DataProtectionOptions,
+  type DataProtectionAttachOptions,
 } from './data-protection.ts';
 export { ProtectedPayloadExpiredError } from './errors/protected-payload-expired.error.ts';
 export { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid.error.ts';

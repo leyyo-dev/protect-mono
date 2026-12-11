@@ -25,10 +25,15 @@ leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
 | Package                 | Folder              | What it is                                                                    |
 | ----------------------- | ------------------- | ----------------------------------------------------------------------------- |
 | `@leyyo/protect`        | `workspaces/base`   | protectors, the key ring, the store contract, settings, master keys, the host |
-| `@leyyo/protect-entity` | `workspaces/entity` | `EntityKeyStore`: the keys as records of `leyyo.protect.ProtectionKey`        |
+| `@leyyo/protect-entity` | `workspaces/entity` | `ProtectEntity`: the keys as records of `leyyo.protect.ProtectionKey`         |
 
-The memory store is `MemoryKeyStore` of `@leyyo/protect/testing`, as the memory drivers of the
-other areas are (`@leyyo/entity/testing`). The record store is a package of its own (`prd.5.2`):
+The key store is attached as every store of an area is (common-mono `docs/stores.md`):
+`ProtectEntity.create().configure({ store: 'main' }).attach()`, or `dataProtection.attach(name,
+store)` for a store of the application; the key ring reads `main`. Without one, `main` is a memory
+store (`MemoryKeyStore`, also offered by `@leyyo/protect/testing`): a developer warning in
+`development` and `test`, refused elsewhere unless a reason is given (`memory: { reason }`,
+`PROTECT_MEMORY_REASON`), since its keys are gone with the pod, and with them every payload
+protected with them. The record store is a package of its own (`prd.5.2`):
 `@leyyo/protect` stays free of `@leyyo/entity`, so an application that keeps its keys elsewhere (a
 store of its own, later a KMS) loads no entity code.
 

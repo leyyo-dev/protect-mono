@@ -22,7 +22,7 @@ leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono use it as soo
 
 ```ts
 // Once, where the stores are set up; PROTECT_MASTER_KEYS comes from the secrets.
-dataProtection.configure({ store: new EntityKeyStore() });
+ProtectEntity.create().configure({ store: 'main' }).attach();
 
 // Cookies and CSRF tokens of @leyyo/caller-cookie and @leyyo/caller-csrf are now encrypted.
 cookieJar.setSigned(ctx, 'sid', sessionId);
@@ -50,7 +50,7 @@ const link = dataProtection.forPurpose('velo.account.reset-link').protect(userId
   tenant's.
 - `keyRing.revoke(id)` for a leaked key, `keyRing.rewrap()` for a new master key.
 - Time-limited payloads (`ttlMs`, `expiresAt`) with their own error.
-- Tested without containers: `MemoryKeyStore` of `@leyyo/protect/testing`.
+- Tested without containers: `dataProtection.attachMemory()`.
 
 **protect-u8**
 

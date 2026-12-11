@@ -69,7 +69,7 @@ export class ProtectionHost {
 
   /**
    * Loads the ring and makes its first key when needed.
-   * @throws {DeveloperError} `leyyo.protect.no-store` and the other errors of `keyRing.load`.
+   * @throws {DeveloperError} `leyyo.protect.memory-refused` and the other errors of `keyRing.load`.
    */
   @OnBootstrap()
   async load(): Promise<void> {

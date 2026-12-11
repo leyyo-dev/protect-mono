@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { config, settings, testResets, type DeveloperError } from '@leyyo/core';
@@ -30,7 +30,7 @@ function useMasters(...keys: string[]): void {
 
 /** A ring on a memory store, loaded. */
 async function ready(store = new MemoryKeyStore()): Promise<MemoryKeyStore> {
-  dataProtection.configure({ store });
+  dataProtection.attach('main', store);
   await keyRing.refresh();
   return store;
 }
@@ -246,7 +246,7 @@ describe('protect and unprotect', () => {
   });
 
   test('[protect-t20] nothing is protected before the ring is loaded', () => {
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
     assert.equal(dataProtection.isConfigured, true);
     assert.equal(dataProtection.isReady, false);
     assert.equal(
@@ -397,7 +397,7 @@ describe('the key ring', () => {
       }
       return insert(key);
     });
-    dataProtection.configure({ store });
+    dataProtection.attach('main', store);
     vi.useRealTimers();
     await Promise.all([keyRing.refresh(), keyRing.refresh()]);
     assert.deepEqual(tried, [1, 1], 'both pods tried the same next id');
@@ -481,14 +481,15 @@ describe('settings and config', () => {
       settings.$testReset();
       settings.load();
       settings.$testSet(ProtectSettings, values);
-      dataProtection.configure({ store: new MemoryKeyStore() });
+      dataProtection.$testReset();
+      dataProtection.attachMemory();
       const error = (await testTool.rejectionOf(keyRing.refresh())) as DeveloperError;
       assert.equal(error.code, 'leyyo.protect.invalid-settings', JSON.stringify(values));
     }
   });
 
   test('[protect-t33] missing or wrong master keys are developer errors, without their values', async () => {
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
     // Unset: the config load refuses it, like every required key.
     config.$testReset();
     config.load({ sources: [testTool.source({})] });
@@ -518,7 +519,7 @@ describe('settings and config', () => {
     // A fresh pod on the wrong master does not start.
     await testResets.$testRun();
     useMasters(MASTER_B);
-    dataProtection.configure({ store });
+    dataProtection.attach('main', store);
     assert.equal(
       await testTool.rejectionCodeOf(keyRing.refresh()),
       'leyyo.protect.master-key-mismatch',
@@ -526,12 +527,46 @@ describe('settings and config', () => {
     assert.equal(keyRing.isLoaded, false);
     assert.equal(store.records.length, 1);
     // An empty store still gets its first key under any master.
+    dataProtection.$testReset();
     await ready(new MemoryKeyStore());
     assert.equal(keyRing.keys.length, 1);
   });
 
-  test('[protect-t34] a ring without a store is a developer error', async () => {
-    assert.equal(await testTool.rejectionCodeOf(keyRing.refresh()), 'leyyo.protect.no-store');
+  test('[protect-t34] a ring without a store loads from a memory main in test, refused in production without a reason', async () => {
+    await keyRing.refresh();
+    assert.equal(dataProtection.isConfigured, true);
+    assert.equal(keyRing.keys.length, 1);
+    await testResets.$testRun();
+    useMasters(MASTER_A);
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    assert.equal(await testTool.rejectionCodeOf(keyRing.refresh()), 'leyyo.protect.memory-refused');
+    assert.equal(dataProtection.isConfigured, false, 'a refused main is not kept');
+    dataProtection.attachMemory('main', { memory: { reason: 'a demo deploy' } });
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 1);
+  });
+
+  test('[protect-t63] key stores are kept by name: a taken, a bad or an unknown name is a developer error', () => {
+    assert.equal(dataProtection.find(), undefined);
+    assert.equal(
+      testTool.codeOf(() => dataProtection.get('audit')),
+      'leyyo.protect.unknown',
+    );
+    const store = new MemoryKeyStore();
+    assert.equal(dataProtection.attach('main', store), store);
+    assert.equal(dataProtection.get(), store);
+    assert.equal(
+      testTool.codeOf(() => dataProtection.attachMemory()),
+      'leyyo.protect.name-taken',
+    );
+    assert.equal(
+      testTool.codeOf(() => dataProtection.attach('Audit', new MemoryKeyStore())),
+      'leyyo.protect.invalid-name',
+    );
+    assert.deepEqual(dataProtection.names, ['main']);
   });
 });
 
@@ -539,7 +574,7 @@ describe('the host', () => {
   test('[protect-t35] loads the ring at bootstrap and stops at the drain', async () => {
     vi.useRealTimers();
     const store = new MemoryKeyStore();
-    dataProtection.configure({ store });
+    dataProtection.attach('main', store);
     const lifecycle = testTool.lifecycle([ProtectionHost]);
     await lifecycle.start();
     try {
@@ -683,7 +718,7 @@ describe('signatures', () => {
   });
 
   test('[protect-t40] nothing is signed or checked before the ring is loaded', () => {
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
     const links = dataProtection.forPurpose('t');
     assert.equal(
       testTool.codeOf(() => links.sign(LINK)),

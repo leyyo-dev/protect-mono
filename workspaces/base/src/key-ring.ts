@@ -43,7 +43,8 @@ export interface KeyRing {
    * unwrapped is left out with an error log. When the store holds keys and none of them unwraps
    * (master keys of another environment, or the old one removed before `rewrap`), the load fails
    * and the ring keeps what it held, so no key is made for the wrong masters.
-   * @throws {DeveloperError} `leyyo.protect.no-store`, `leyyo.protect.no-master-key`,
+   * @throws {DeveloperError} `leyyo.protect.memory-refused` (no store attached outside
+   * `development` and `test`), `leyyo.protect.no-master-key`,
    * `leyyo.protect.invalid-master-key`, `leyyo.protect.invalid-settings`,
    * `leyyo.protect.master-key-mismatch`.
    */
@@ -82,7 +83,7 @@ export interface KeyRing {
    * interval. Returns a function that stops it.
    */
   onChange(listener: KeyRingListener): () => void;
-  /** Forgets the keys, the store and the listeners. Only for tests. */
+  /** Forgets the keys and the listeners. Only for tests. */
   $testReset(): void;
 }
 
@@ -106,7 +107,8 @@ interface MasterKey {
  * @internal
  */
 class KeyRingImpl implements KeyRing {
-  private _store: ProtectionKeyStore | undefined;
+  /** Answers the store of the ring, the `main` of `dataProtection`; set once by it. */
+  private _source: (() => ProtectionKeyStore) | undefined;
   private _keys = new Map<number, RingKey>();
   private _isLoaded = false;
   private _loading: Promise<void> | undefined;
@@ -119,11 +121,6 @@ class KeyRingImpl implements KeyRing {
     return this._isLoaded;
   }
 
-  /** Whether a store has been set (`dataProtection.configure`). */
-  get hasStore(): boolean {
-    return this._store !== undefined;
-  }
-
   get keys(): readonly ProtectionKeyInfo[] {
     return [...this._keys.values()].sort((a, b) => a.info.id - b.info.id).map((k) => k.info);
   }
@@ -133,11 +130,12 @@ class KeyRingImpl implements KeyRing {
   }
 
   /**
-   * Sets the store.
+   * Sets where the ring finds its store: `dataProtection.get()`, which makes a memory `main` when
+   * none is attached (or refuses it outside `development` and `test`).
    * @internal
    */
-  useStore(store: ProtectionKeyStore): void {
-    this._store = store;
+  useSource(source: () => ProtectionKeyStore): void {
+    this._source = source;
   }
 
   async load(): Promise<void> {
@@ -273,7 +271,7 @@ class KeyRingImpl implements KeyRing {
    */
   find(id: number): { readonly material: Uint8Array; readonly isRevoked: boolean } | undefined {
     const found = this._keys.get(id);
-    if (found === undefined && this._store !== undefined && this._isLoaded) {
+    if (found === undefined && this._isLoaded) {
       const now = Date.now();
       if (now - this._missRefreshAt >= this._settings().unknownKeyRefreshMs) {
         this._missRefreshAt = now;
@@ -286,7 +284,6 @@ class KeyRingImpl implements KeyRing {
   }
 
   $testReset(): void {
-    this._store = undefined;
     this._keys = new Map();
     this._isLoaded = false;
     this._loading = undefined;
@@ -437,14 +434,15 @@ class KeyRingImpl implements KeyRing {
     return `leyyo.protect.key.v1|${String(info.id)}|${info.createdAt}|${info.activatesAt}|${info.expiresAt}`;
   }
 
+  /** The store of the ring: `dataProtection.get()`, read on every use, so a reset is seen. */
   private _storeOf(): ProtectionKeyStore {
-    if (this._store === undefined) {
-      throw new DeveloperError('leyyo.protect.no-store', 'Data protection has no key store', {
-        hint: 'The keys of the ring are shared by every pod through a store; without one there is nothing to load or keep keys in.',
-        fix: 'Set it where the application sets up its stores: dataProtection.configure({ store: new EntityKeyStore() }) (@leyyo/protect-entity), or MemoryKeyStore of @leyyo/protect/testing in tests.',
+    if (this._source === undefined) {
+      // Only when key-ring.ts is loaded without data-protection.ts, which sets the source.
+      throw new DeveloperError('leyyo.protect.no-source', 'The key ring has no store source', {
+        fix: "Import the package's entry point, @leyyo/protect, never one of its files.",
       });
     }
-    return this._store;
+    return this._source();
   }
 
   /** The master keys of the config, checked; the first one wraps. */
@@ -541,14 +539,12 @@ export const ringAccess = {
    */
   find: (id: number) => keyRingImpl.find(id),
   /**
-   * Sets the store the ring loads its keys from and writes new keys to; called by
-   * `dataProtection.configure`.
+   * Sets where the ring finds the store it loads its keys from and writes new keys to: the `main`
+   * of `dataProtection`, which sets it once.
    */
-  useStore: (store: ProtectionKeyStore) => {
-    keyRingImpl.useStore(store);
+  useSource: (source: () => ProtectionKeyStore) => {
+    keyRingImpl.useSource(source);
   },
-  /** Whether a store has been set (`dataProtection.configure`); read by `dataProtection`. */
-  hasStore: () => keyRingImpl.hasStore,
 };
 
 // Back to the start in a test: testResets.$testRun() of @leyyo/core.
