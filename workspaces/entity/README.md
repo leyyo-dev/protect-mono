@@ -52,16 +52,24 @@ npm i @leyyo/protect-entity @leyyo/protect @leyyo/entity @leyyo/core
 ## Use
 
 ```ts
-import { dataProtection } from '@leyyo/protect';
-import { EntityKeyStore } from '@leyyo/protect-entity';
+import { ProtectEntity } from '@leyyo/protect-entity';
 
-dataProtection.configure({ store: new EntityKeyStore() }); // store 'main', collection protection_keys
-dataProtection.configure({ store: new EntityKeyStore({ store: 'secure', collection: 'keys' }) });
+ProtectEntity.create().configure({ store: 'main' }).attach(); // collection protection_keys
+// or, instead: the record store 'secure', the collection 'keys'
+// ProtectEntity.create().configure({ store: 'secure', collection: 'keys' }).attach();
 ```
 
-- `leyyo run entity.schema` plans its collection like any entity's.
+- `ProtectEntity.create(name = 'main')` names the key store in `dataProtection`; the key ring
+  reads `main`. `configure` is called once (`leyyo.protect.entity.configured`), before `attach`
+  (`leyyo.protect.entity.not-configured`); a name attached twice is `leyyo.protect.name-taken`.
+
+- `attach` makes the repository of the keys, so `leyyo run entity.schema` (and `core.schema`)
+  plans its collection like any entity's (protect-tNEW1) and makes it at bootstrap, before the ring
+  loads: on an empty schema the deploy step makes the table it needs (protect-tNEW2). Its
+  `--dry-run` makes nothing, so on an empty schema the ring still finds no table there.
 - Two pods that make a key at once insert the same id; the unique id lets one in, the other loads
   it.
 - `EntityKeyStoreHost` joins the lifecycle when the package is imported: at bootstrap it orders
-  the record stores (`RecordStoreHost`) before the key ring (`ProtectionHost`).
+  the record stores (`RecordStoreHost`) and the entity schema (`EntitySchemaHost`) before the key
+  ring (`ProtectionHost`).
 - The record keeps the key's creation time in `madeAt`; `createdAt` is the repository's own.

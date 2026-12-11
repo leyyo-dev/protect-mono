@@ -1,5 +1,5 @@
 import { Injectable, OnBootstrap } from '@leyyo/core';
-import { Repo, repositories, UniqueConflictError } from '@leyyo/entity';
+import { EntitySchemaHost, Repo, repositories, UniqueConflictError } from '@leyyo/entity';
 import { RecordStoreHost } from '@leyyo/record';
 import {
   ProtectionHost,
@@ -12,7 +12,7 @@ import { ProtectionKey, type ProtectionKeyRecord } from './protection-key.ts';
 /** Records read per page when the ring is loaded. */
 const PAGE = 100;
 
-/** Where the keys are kept: `new EntityKeyStore({ store: 'main' })`. */
+/** Where the keys are kept; `ProtectEntity` makes the store from its options. */
 export interface EntityKeyStoreOptions {
   /** The record store, by name; `main` when missing. */
   readonly store?: string;
@@ -37,14 +37,18 @@ class ProtectionKeyRepo extends Repo<ProtectionKeyRecord> {
  * The key store of data protection on a record store of `@leyyo/entity`: one record of
  * `leyyo.protect.ProtectionKey` per key, in the application's own database, next to its data.
  * Two pods that make a key at once insert the same id; the store's unique id lets one of them in.
- * `dataProtection.configure({ store: new EntityKeyStore() })`.
+ * Made by `ProtectEntity.create().configure({ store: 'main' }).attach()`; not exported.
  */
 export class EntityKeyStore implements ProtectionKeyStore {
   private readonly _options: EntityKeyStoreOptions;
 
-  /** Takes where the keys are kept. */
+  /**
+   * Takes where the keys are kept and makes the repository of the keys, so `entitySchema` plans
+   * their collection before the ring first loads (`leyyo run entity.schema` on an empty schema).
+   */
   constructor(options: EntityKeyStoreOptions = {}) {
     this._options = { ...options };
+    this._repo();
   }
 
   /** Every stored key, read page by page. */
@@ -105,14 +109,16 @@ export class EntityKeyStore implements ProtectionKeyStore {
 }
 
 /**
- * Orders the bootstrap: the record stores open (`RecordStoreHost`) before the key ring is loaded
- * from them (`ProtectionHost`). Joins the application when the package is imported. Never call it
- * yourself.
+ * Orders the bootstrap: the record stores open (`RecordStoreHost`) and the entity schema is made
+ * (`EntitySchemaHost`: at start when `ENTITY_SCHEMA_ON_START` says so, and in a run of
+ * `leyyo run entity.schema` or `core.schema`) before the key ring is loaded from them
+ * (`ProtectionHost`), so the deploy step makes `protection_keys` on an empty schema. Joins the
+ * application when the package is imported. Never call it yourself.
  */
 @Injectable()
 export class EntityKeyStoreHost {
   /** Nothing to do; its place in the order is what counts. */
-  @OnBootstrap({ after: [RecordStoreHost], before: [ProtectionHost] })
+  @OnBootstrap({ after: [RecordStoreHost, EntitySchemaHost], before: [ProtectionHost] })
   order(): Promise<void> {
     return Promise.resolve();
   }

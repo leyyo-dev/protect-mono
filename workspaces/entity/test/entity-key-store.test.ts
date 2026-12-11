@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, settings, testResets } from '@leyyo/core';
+import { config, settings, tasks, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { repositories } from '@leyyo/entity';
+import { entitySchema, EntitySchemaHost, repositories } from '@leyyo/entity';
 import { RecordStoreHost, recordStores } from '@leyyo/record';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import { dataProtection, keyRing, ProtectionHost } from '@leyyo/protect';
-import { EntityKeyStore, EntityKeyStoreHost } from '@leyyo/protect-entity';
+import { EntityKeyStoreHost, ProtectEntity } from '@leyyo/protect-entity';
+import { EntityKeyStore } from '../src/entity-key-store.ts';
 
 const MASTER = randomBytes(32).toString('base64');
 
@@ -16,6 +17,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  tasks.$testReset();
   dataProtection.$testReset();
   repositories.$testReset();
   recordStores.$testReset();
@@ -28,8 +31,7 @@ describe('the entity key store', () => {
   test('[protect-t41] keeps the keys as records, wrapped, and reads them back', async () => {
     const memory = MemoryRecordStore.create().attach();
     await memory.connect();
-    const store = new EntityKeyStore();
-    dataProtection.configure({ store });
+    const store = ProtectEntity.create().configure({ store: 'main' }).attach();
     await keyRing.refresh();
     await keyRing.create();
     const raw = [...memory.docs('protection_keys').values()].map((d) => d.value);
@@ -47,7 +49,7 @@ describe('the entity key store', () => {
   test('[protect-t42] a second insert of an id is refused, not thrown', async () => {
     const memory = MemoryRecordStore.create().attach();
     await memory.connect();
-    const store = new EntityKeyStore({ collection: 'keys' });
+    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
     const key = {
       id: 1,
       createdAt: '2026-11-18T00:00:00.000Z',
@@ -63,7 +65,7 @@ describe('the entity key store', () => {
 
   test('[protect-t43] the ring is loaded at bootstrap after the record stores opened', async () => {
     MemoryRecordStore.create().attach();
-    dataProtection.configure({ store: new EntityKeyStore() });
+    ProtectEntity.create().configure({ store: 'main' }).attach();
     const lifecycle = testTool.lifecycle([ProtectionHost, EntityKeyStoreHost, RecordStoreHost]);
     await lifecycle.start();
     try {
@@ -74,11 +76,36 @@ describe('the entity key store', () => {
     }
   });
 
+  test('[protect-t64] the setup makes the repository of the keys, so the schema plans protection_keys before the ring loads', () => {
+    MemoryRecordStore.create().attach();
+    ProtectEntity.create().configure({ store: 'main' }).attach();
+    const plan = entitySchema.plan();
+    assert.ok(plan.some((c) => c.store === 'main' && c.collection === 'protection_keys'));
+  });
+
+  // Waits for @leyyo/entity with makeDeclared (entity-781); turned on again once it is published.
+  test.skip('[protect-t65] a run of entity.schema makes protection_keys before ProtectionHost loads the ring', async () => {
+    const memory = MemoryRecordStore.create().attach();
+    ProtectEntity.create().configure({ store: 'main' }).attach();
+    const made: boolean[] = [];
+    const refresh = keyRing.refresh.bind(keyRing);
+    vi.spyOn(keyRing, 'refresh').mockImplementation(() => {
+      made.push(memory.native.has('protection_keys'));
+      return refresh();
+    });
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    tasks.$testRequest('entity.schema', []);
+    await testTool
+      .lifecycle([ProtectionHost, EntityKeyStoreHost, EntitySchemaHost, RecordStoreHost])
+      .start();
+    assert.deepEqual(made, [true]);
+  });
+
   test('[protect-t44] a key ring kept in the record store: a new key is added, an old payload still reads (site card encrypted-cookies)', async () => {
     const memory = MemoryRecordStore.create().attach();
     await memory.connect();
     // leyyo-sample-start: protect#1
-    dataProtection.configure({ store: new EntityKeyStore() });
+    ProtectEntity.create().configure({ store: 'main' }).attach();
     // leyyo-sample-end
     await keyRing.refresh();
     const cookie = dataProtection.forPurpose('cookie');
@@ -87,5 +114,23 @@ describe('the entity key store', () => {
     assert.equal(keyRing.keys.length, 2);
     assert.equal(cookie.unprotect(old), 'session-7');
     assert.equal(memory.docs('protection_keys').size, 2);
+  });
+
+  test('[protect-t62] the setup is configured once, before it attaches, and a name is attached once', () => {
+    assert.equal(
+      testTool.codeOf(() => ProtectEntity.create().attach()),
+      'leyyo.protect.entity.not-configured',
+    );
+    const setup = ProtectEntity.create().configure({ store: 'main' });
+    assert.equal(
+      testTool.codeOf(() => setup.configure({ store: 'main' })),
+      'leyyo.protect.entity.configured',
+    );
+    setup.attach();
+    assert.equal(dataProtection.isConfigured, true);
+    assert.equal(
+      testTool.codeOf(() => ProtectEntity.create().configure({ store: 'main' }).attach()),
+      'leyyo.protect.name-taken',
+    );
   });
 });
