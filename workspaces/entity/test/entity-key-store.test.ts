@@ -83,8 +83,7 @@ describe('the entity key store', () => {
     assert.ok(plan.some((c) => c.store === 'main' && c.collection === 'protection_keys'));
   });
 
-  // Waits for @leyyo/entity with makeDeclared (entity-781); turned on again once it is published.
-  test.skip('[protect-t65] a run of entity.schema makes protection_keys before ProtectionHost loads the ring', async () => {
+  test('[protect-t65] a run of entity.schema makes protection_keys before ProtectionHost loads the ring', async () => {
     const memory = MemoryRecordStore.create().attach();
     ProtectEntity.create().configure({ store: 'main' }).attach();
     const made: boolean[] = [];
