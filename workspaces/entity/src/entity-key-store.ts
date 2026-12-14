@@ -51,11 +51,18 @@ export class EntityKeyStore implements ProtectionKeyStore {
     this._repo();
   }
 
-  /** Every stored key, read page by page. */
+  /**
+   * Every stored key, read page by page in the order of their ids: pages by offset need a fixed
+   * order, or a store without a stable one could skip a key (its payloads would then fail as an
+   * unknown key) and `max + 1` of a new key could miss the highest id.
+   */
   async list(): Promise<readonly StoredProtectionKey[]> {
     const out: StoredProtectionKey[] = [];
     for (let offset = 0; ; offset += PAGE) {
-      const page = await this._repo().list({}, { limit: PAGE, offset, isConsistent: true });
+      const page = await this._repo().list(
+        { orderBy: [{ name: 'id', direction: 'asc' }] },
+        { limit: PAGE, offset, isConsistent: true },
+      );
       out.push(...page.items.map((r) => this._toKey(r)));
       if (page.items.length < PAGE) {
         return out;

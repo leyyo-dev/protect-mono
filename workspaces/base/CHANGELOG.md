@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-14)
+
+Page the stored keys by id (protect-51); refuse texts with lone surrogates (protect-52)
+
 ## 2.0.23 (2026-12-11)
 
 memory refusal: the fix leads with the one-line reason for a single-pod application, the shared store second (common-1872)

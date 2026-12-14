@@ -2,6 +2,7 @@ import { DeveloperError } from '@leyyo/core';
 import { protectCrypto } from './crypto.ts';
 import { ProtectedPayloadExpiredError } from './errors/protected-payload-expired.error.ts';
 import { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid.error.ts';
+import { ProtectedTextMalformedError } from './errors/protected-text-malformed.error.ts';
 import { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
 import { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
 import { keyRing, ringAccess } from './key-ring.ts';
@@ -36,7 +37,8 @@ export interface Protector {
   /**
    * Protects a text: base64url (no padding), safe in a cookie, a URL or a header.
    * @throws {DeveloperError} `leyyo.protect.not-ready`, `leyyo.protect.invalid-expiry`;
-   * {ProtectionKeyNotFoundError} when the ring has no key at all.
+   * {ProtectionKeyNotFoundError} when the ring has no key at all; {ProtectedTextMalformedError}
+   * for a text with a lone surrogate, which would read back as U+FFFD.
    * @see RFC 4648 5
    */
   protect(value: string, options?: ProtectOptions): string;
@@ -63,7 +65,8 @@ export interface Protector {
    * and the end (`ttlMs`, `expiresAt`) authenticated in it; base64url (no padding), 51 characters
    * without an end and 62 with one. Unlike `protect`, the text is not in the signature: the caller
    * sends both, and `verify` takes both.
-   * @throws {DeveloperError} like `protect`.
+   * @throws {DeveloperError}, {ProtectionKeyNotFoundError}, {ProtectedTextMalformedError} like
+   * `protect`.
    * @see RFC 2104
    */
   sign(data: string, options?: ProtectOptions): string;
@@ -71,7 +74,7 @@ export interface Protector {
    * Checks a signature made by `sign` of the same purposes for `data`; returns nothing when it
    * holds.
    * @throws {ProtectedPayloadInvalidError} not a signature, changed, of another text or another
-   * purpose; {ProtectedPayloadExpiredError} after its end; {ProtectionKeyNotFoundError} its key is
+   * purpose, or a text with a lone surrogate (`sign` makes none for it); {ProtectedPayloadExpiredError} after its end; {ProtectionKeyNotFoundError} its key is
    * not in the ring (a reload starts in the background); {ProtectionKeyRevokedError} its key was
    * revoked; {DeveloperError} `leyyo.protect.not-ready`.
    */
@@ -91,6 +94,7 @@ class ProtectorImpl implements Protector {
   }
 
   protect(value: string, options?: ProtectOptions): string {
+    this._checkText(value);
     return this._seal(Buffer.from(value, 'utf8'), options).toString('base64url');
   }
 
@@ -151,6 +155,7 @@ class ProtectorImpl implements Protector {
 
   sign(data: string, options: ProtectOptions = {}): string {
     protectorTool.checkReady();
+    this._checkText(data);
     const expiresAt = this._expiryOf(options);
     const key = ringAccess.current();
     if (key === undefined) {
@@ -164,6 +169,10 @@ class ProtectorImpl implements Protector {
   verify(data: string, signature: string): void {
     protectorTool.checkReady();
     const purpose = this._label();
+    // No signature is made of a text with a lone surrogate (`sign` refuses it), so none verifies.
+    if (!data.isWellFormed()) {
+      throw new ProtectedPayloadInvalidError({ purpose });
+    }
     const bytes = protectorTool.bytesOf(signature);
     const parts = bytes === undefined ? undefined : protectCrypto.signatureOf(bytes);
     if (parts === undefined) {
@@ -184,6 +193,13 @@ class ProtectorImpl implements Protector {
         purpose,
         expiredAt: new Date(parts.expiresAt).toISOString(),
       });
+    }
+  }
+
+  /** Refuses a text UTF-8 cannot hold as it is (a lone surrogate would become U+FFFD). */
+  private _checkText(text: string): void {
+    if (!text.isWellFormed()) {
+      throw new ProtectedTextMalformedError({ purpose: this._label() });
     }
   }
 
@@ -235,7 +251,7 @@ export interface ProtectorTool {
   /** A new protector of one purpose. */
   of(purpose: string): Protector;
   /**
-   * A purpose: a non-empty text of at most 256 characters.
+   * A purpose: a non-empty, well-formed text (no lone surrogate) of at most 256 characters.
    * @throws {DeveloperError} `leyyo.protect.invalid-purpose`.
    */
   checkPurpose(purpose: string): string;
@@ -261,12 +277,17 @@ class ProtectorToolImpl implements ProtectorTool {
   }
 
   checkPurpose(purpose: string): string {
-    if (typeof purpose !== 'string' || purpose.trim() === '' || purpose.length > PURPOSE_MAX) {
+    if (
+      typeof purpose !== 'string' ||
+      purpose.trim() === '' ||
+      purpose.length > PURPOSE_MAX ||
+      !purpose.isWellFormed()
+    ) {
       throw new DeveloperError(
         'leyyo.protect.invalid-purpose',
-        'A purpose is a non-empty text of at most 256 characters',
+        'A purpose is a non-empty, well-formed text of at most 256 characters',
         {
-          hint: 'The purpose names what a payload is for; a protector of another purpose cannot read it.',
+          hint: 'The purpose names what a payload is for; a protector of another purpose cannot read it. A lone surrogate would be written as U+FFFD, so two purposes that differ only there would share their keys.',
           fix: "Name it after its use: dataProtection.forPurpose('velo.billing.invoice-link').",
         },
       );

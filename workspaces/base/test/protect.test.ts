@@ -9,6 +9,7 @@ import {
   keyRing,
   ProtectedPayloadExpiredError,
   ProtectedPayloadInvalidError,
+  ProtectedTextMalformedError,
   ProtectionHost,
   ProtectionKeyNotFoundError,
   ProtectionKeyRevokedError,
@@ -612,6 +613,34 @@ describe('signatures', () => {
     assert.doesNotThrow(() => {
       links.verify(LINK, signature);
     });
+  });
+
+  test('[protect-t68] a lone surrogate is refused: in a purpose, a text to protect or sign, and a text to verify', async () => {
+    await ready();
+    // UTF-8 writes every lone surrogate as U+FFFD: these would share their bytes.
+    const lone = ['\uD800', '\uDFFF'];
+    for (const text of lone) {
+      assert.equal(
+        testTool.codeOf(() => dataProtection.forPurpose(`velo.${text}`)),
+        'leyyo.protect.invalid-purpose',
+      );
+    }
+    const links = dataProtection.forPurpose('velo.links');
+    for (const text of lone) {
+      assert.throws(() => links.sign(`a${text}`), ProtectedTextMalformedError);
+      assert.throws(() => links.protect(`a${text}`), ProtectedTextMalformedError);
+    }
+    // The replacement character itself is a well-formed text; a lone surrogate never verifies for it.
+    const signature = links.sign('a\uFFFD');
+    assert.doesNotThrow(() => {
+      links.verify('a\uFFFD', signature);
+    });
+    for (const text of lone) {
+      assert.throws(() => {
+        links.verify(`a${text}`, signature);
+      }, ProtectedPayloadInvalidError);
+    }
+    assert.equal(links.unprotect(links.protect('a\uFFFD')), 'a\uFFFD');
   });
 
   test('[protect-t37] another text, another purpose, a changed or foreign signature is invalid', async () => {

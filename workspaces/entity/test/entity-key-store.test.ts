@@ -63,6 +63,29 @@ describe('the entity key store', () => {
     assert.equal((await store.list())[0]?.wrapped, 'w');
   });
 
+  test('[protect-t67] lists every key, past one page, in the order of their ids whatever order they were stored in', async () => {
+    const memory = MemoryRecordStore.create().attach();
+    await memory.connect();
+    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
+    const ids = Array.from({ length: 150 }, (_, index) => index + 1);
+    // Stored out of order: the evens downwards, then the odds.
+    const stored = [...ids.filter((i) => i % 2 === 0).reverse(), ...ids.filter((i) => i % 2 === 1)];
+    for (const id of stored) {
+      await store.insert({
+        id,
+        createdAt: '2026-11-18T00:00:00.000Z',
+        activatesAt: '2026-11-18T00:00:00.000Z',
+        expiresAt: '2027-02-16T00:00:00.000Z',
+        masterId: 'm',
+        wrapped: `w${String(id)}`,
+      });
+    }
+    assert.deepEqual(
+      (await store.list()).map((k) => k.id),
+      ids,
+    );
+  });
+
   test('[protect-t43] the ring is loaded at bootstrap after the record stores opened', async () => {
     MemoryRecordStore.create().attach();
     ProtectEntity.create().configure({ store: 'main' }).attach();

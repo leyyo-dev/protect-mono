@@ -11,6 +11,7 @@ export {
 } from './data-protection.ts';
 export { ProtectedPayloadExpiredError } from './errors/protected-payload-expired.error.ts';
 export { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid.error.ts';
+export { ProtectedTextMalformedError } from './errors/protected-text-malformed.error.ts';
 export { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
 export { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
 export { ProtectionHost } from './host.ts';

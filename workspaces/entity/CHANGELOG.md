@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.13 (2026-12-14)
+
+Page the stored keys by id (protect-51); refuse texts with lone surrogates (protect-52)
+
 ## 2.0.12 (2026-12-11)
 
 protect: no ring in a dry run of a schema task; ProtectionKey.masterId is a plain id; README test ids

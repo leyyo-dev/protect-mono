@@ -12,6 +12,7 @@
   "leyyo.protect.ProtectSettings.unknownKeyRefreshMs": "2.0.0",
   "leyyo.protect.ProtectedPayloadExpiredError": "2.0.0",
   "leyyo.protect.ProtectedPayloadInvalidError": "2.0.0",
+  "leyyo.protect.ProtectedTextMalformedError": "2.0.0",
   "leyyo.protect.ProtectionKeyNotFoundError": "2.0.0",
   "leyyo.protect.ProtectionKeyRevokedError": "2.0.0"
 }

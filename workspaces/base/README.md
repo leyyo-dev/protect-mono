@@ -88,6 +88,7 @@ can be passed as it is. Wrap the result to read it as text on Node.js:
 | `ProtectedPayloadExpiredError` | read after its `ttlMs` / `expiresAt`                           |
 | `ProtectionKeyNotFoundError`   | its key is not in the ring (a reload starts in the background) |
 | `ProtectionKeyRevokedError`    | its key was revoked                                            |
+| `ProtectedTextMalformedError`  | a text to protect or sign holds a lone surrogate (`'\uD800'`)  |
 
 ### Sign
 
