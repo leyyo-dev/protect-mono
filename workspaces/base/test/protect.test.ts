@@ -530,6 +530,26 @@ describe('settings and config', () => {
     testMatch.like(said, { level: 'error', fields: { keyIds: [2] } });
   });
 
+  test('[protect-t70] past its expiry by more than renewBeforeMs the latest key protects no more; its payloads still open', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    const old = p.protect('x');
+    const expiresAt = Date.parse(keyRing.keys[0]?.expiresAt ?? '');
+    const lines = logger.$testCapture();
+    // Within the grace (2 days by default) it still protects, with a warning.
+    vi.setSystemTime(expiresAt + DAY);
+    assert.equal(p.unprotect(p.protect('y')), 'y');
+    vi.setSystemTime(expiresAt + 3 * DAY);
+    assert.throws(() => p.protect('z'), ProtectionKeyNotFoundError);
+    assert.throws(() => p.sign('z'), ProtectionKeyNotFoundError);
+    assert.equal(p.unprotect(old), 'x');
+    const errors = () => lines.filter((l) => l.message.includes('expired past its grace'));
+    assert.equal(errors().length, 1, 'logged once, not on every call');
+    vi.setSystemTime(expiresAt + 3 * DAY + 3_600_000);
+    assert.throws(() => p.protect('z'), ProtectionKeyNotFoundError);
+    assert.equal(errors().length, 2, 'and again an hour later');
+  });
+
   test('[protect-t54] a store whose keys none of the master keys unwraps stops the load, no key is made', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');

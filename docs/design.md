@@ -165,7 +165,10 @@ day 178    key 3 made, active from day 180; and so on
 - The default key is, of the keys that are not revoked and are active (activated, not expired),
   the one activated last, then the highest id: every pod with the same keys picks the same one.
 - Without an active key (the next one waits for its activation, e.g. a refresh that came an hour
-  late), the key activated last protects after its expiry, with a warning once.
+  late), the key activated last protects after its expiry, with a warning once; past its expiry by
+  more than `renewBeforeMs` (the refreshes kept failing) no key protects
+  (`ProtectionKeyNotFoundError`, an error logged at most once an hour; protect-50, 2026-12-14), so
+  new payloads never go under a key past its lifetime for good. Its payloads still open.
 - A ring with no usable key (empty, every key expired or revoked) gets a key active at once.
 - `keyRing.revoke(id)`: its payloads fail with `ProtectionKeyRevokedError`; when it was the default,
   a key active at once is made.

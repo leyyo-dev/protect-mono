@@ -130,7 +130,9 @@ keyRing.onChange((keys) => broker.publish('velo.keys-changed', {})); // tell the
 `ProtectSettings` (`leyyo.protect.ProtectSettings` in the settings files): `keyLifetimeMs` (90
 days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 hour),
 `unknownKeyRefreshMs` (10 s), `maxKeys` (1000); they must hold
-`refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`.
+`refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`. When no new key could be made,
+the latest key protects past its expiry for `renewBeforeMs` more, then nothing protects
+(`ProtectionKeyNotFoundError`) until a key is made; its payloads still open (protect-t70).
 
 When the store holds keys and none of them unwraps with `PROTECT_MASTER_KEYS` (the master of
 another environment, or the old one removed before `rewrap`), the load fails with

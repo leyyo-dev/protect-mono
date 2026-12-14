@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-14)
+
+Protect with an expired key only within a grace of renewBeforeMs (protect-50)
+
 ## 2.0.25 (2026-12-14)
 
 Make no key while a live key of the store cannot be unwrapped (protect-58)

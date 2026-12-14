@@ -4,6 +4,8 @@ import { protectCrypto } from './crypto.ts';
 import type { ProtectionKeyInfo, ProtectionKeyStore, StoredProtectionKey } from './key-store.ts';
 import { ProtectSettings } from './protect.settings.ts';
 
+/** How often the error of a key expired past its grace is logged. */
+const EXPIRED_LOG_MS = 3_600_000;
 const log = logger.named('leyyo.protect.KeyRing');
 
 /** The tries of a refresh to make a key when other pods make theirs at the same time. */
@@ -116,6 +118,8 @@ class KeyRingImpl implements KeyRing {
   private _listeners: KeyRingListener[] = [];
   private _missRefreshAt = 0;
   private _warnedExpired = new Set<number>();
+  /** When the error of a key expired past its grace was logged last. */
+  private _expiredLoggedAt = Number.NEGATIVE_INFINITY;
   /** The held keys of the store this pod could not unwrap at the last load (protect-58). */
   private _unreadable: readonly StoredProtectionKey[] = [];
 
@@ -250,12 +254,27 @@ class KeyRingImpl implements KeyRing {
 
   /**
    * The key to protect with now: the default key, else (no key active, e.g. the next key waits
-   * for its activation) the latest key that was active, with a warning once.
+   * for its activation) the latest key that was active, with a warning once. Past its expiry by
+   * more than `renewBeforeMs` (the refreshes kept failing) no key protects: `undefined`, logged as
+   * an error at most once an hour, so new payloads never go under a key past its lifetime for good.
    * @internal
    */
   current(): { readonly id: number; readonly material: Uint8Array } | undefined {
     const now = Date.now();
     const found = this._default(now);
+    if (found !== undefined && now - found.expiresAt > this._settings().renewBeforeMs) {
+      if (now - this._expiredLoggedAt >= EXPIRED_LOG_MS) {
+        this._expiredLoggedAt = now;
+        log.error('no protection key protects: the latest key expired past its grace', {
+          keyId: found.info.id,
+          expiresAt: found.info.expiresAt,
+          graceMs: this._settings().renewBeforeMs,
+          hint: 'No new key could be made since the latest one expired (the key store is down, or refuses writes); payloads under the old key still open.',
+          fix: 'Bring the key store back, or make a key: await keyRing.create().',
+        });
+      }
+      return undefined;
+    }
     if (found !== undefined && found.expiresAt <= now && !this._warnedExpired.has(found.info.id)) {
       this._warnedExpired.add(found.info.id);
       log.warn('no protection key is active; the latest key protects after its expiry', {
@@ -293,6 +312,7 @@ class KeyRingImpl implements KeyRing {
     this._listeners = [];
     this._missRefreshAt = 0;
     this._warnedExpired = new Set();
+    this._expiredLoggedAt = Number.NEGATIVE_INFINITY;
     this._unreadable = [];
   }
 
