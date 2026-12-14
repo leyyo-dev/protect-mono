@@ -116,6 +116,8 @@ class KeyRingImpl implements KeyRing {
   private _listeners: KeyRingListener[] = [];
   private _missRefreshAt = 0;
   private _warnedExpired = new Set<number>();
+  /** The held keys of the store this pod could not unwrap at the last load (protect-58). */
+  private _unreadable: readonly StoredProtectionKey[] = [];
 
   get isLoaded(): boolean {
     return this._isLoaded;
@@ -157,7 +159,7 @@ class KeyRingImpl implements KeyRing {
     for (let attempt = 0; attempt < CREATE_TRIES; attempt++) {
       const now = Date.now();
       const need = this._need(now);
-      if (need === undefined) {
+      if (need === undefined || this._isBlocked(now)) {
         return;
       }
       const activatesAt = need === 'now' ? now : now + this._settings().activationDelayMs;
@@ -291,6 +293,7 @@ class KeyRingImpl implements KeyRing {
     this._listeners = [];
     this._missRefreshAt = 0;
     this._warnedExpired = new Set();
+    this._unreadable = [];
   }
 
   private async _load(): Promise<void> {
@@ -306,9 +309,12 @@ class KeyRingImpl implements KeyRing {
     }
     const held = stored.slice(0, limits.maxKeys);
     const keys = new Map<number, RingKey>();
+    const unreadable: StoredProtectionKey[] = [];
     for (const s of held) {
       const key = this._unwrap(s, masters);
-      if (key !== undefined) {
+      if (key === undefined) {
+        unreadable.push(s);
+      } else {
         keys.set(s.id, key);
       }
     }
@@ -328,6 +334,7 @@ class KeyRingImpl implements KeyRing {
       );
     }
     this._keys = keys;
+    this._unreadable = unreadable;
     this._isLoaded = true;
     this._tell();
   }
@@ -395,6 +402,29 @@ class KeyRingImpl implements KeyRing {
     const pick = (keys: RingKey[]): RingKey | undefined =>
       keys.sort((a, b) => b.activatesAt - a.activatesAt || b.info.id - a.info.id)[0];
     return pick(candidates.filter((k) => k.expiresAt > now)) ?? pick(candidates);
+  }
+
+  /**
+   * Whether a key of the store that is not revoked and not expired could not be unwrapped here (a
+   * stale master list during a rotation, a key changed in the store): the ring would see no key
+   * where the other pods see one and make another, whose id skips the unread key, so its payloads
+   * fail as unknown on this pod and the rotation forks. No key is made then; logged as an error
+   * at every refresh until the configuration is corrected.
+   */
+  private _isBlocked(now: number): boolean {
+    const live = this._unreadable.filter(
+      (s) => s.revokedAt === undefined && Date.parse(s.expiresAt) > now,
+    );
+    if (live.length === 0) {
+      return false;
+    }
+    log.error('no protection key is made while a live key of the store cannot be unwrapped', {
+      keyIds: live.map((s) => s.id),
+      masterIds: [...new Set(live.map((s) => s.masterId))],
+      hint: 'Another pod made or rewrapped these keys under a master key this pod does not have, or the keys were changed in the store; a key made here would fork the ring.',
+      fix: 'Give this pod the same PROTECT_MASTER_KEYS as the others (the new master first, the old one after it until keyRing.rewrap() has run).',
+    });
+    return true;
   }
 
   /** Whether a key is needed: `now` (active at once), `later` (after the delay) or none. */

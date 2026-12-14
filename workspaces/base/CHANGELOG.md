@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-14)
+
+Make no key while a live key of the store cannot be unwrapped (protect-58)
+
 ## 2.0.24 (2026-12-14)
 
 Page the stored keys by id (protect-51); refuse texts with lone surrogates (protect-52)

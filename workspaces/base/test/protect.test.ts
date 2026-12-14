@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
+import { config, logger, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   dataProtection,
@@ -52,6 +52,7 @@ afterEach(async () => {
   await testResets.$testRun();
   config.$testReset();
   settings.$testReset();
+  logger.$testReset();
 });
 
 describe('protect and unprotect', () => {
@@ -501,6 +502,32 @@ describe('settings and config', () => {
     assert.equal(error.code, 'leyyo.protect.invalid-master-key');
     assert.equal(error.params['index'], 1);
     assert.equal(JSON.stringify(error.params).includes(MASTER_A), false);
+  });
+
+  test('[protect-t69] a pod that cannot unwrap the newest live key makes no key of its own, and says why', async () => {
+    const store = await ready();
+    // The rest of the pods have the new master first: the next key, 2, is wrapped by it.
+    useMasters(MASTER_B, MASTER_A);
+    await keyRing.revoke(1, 'rotated');
+    await keyRing.refresh();
+    assert.notEqual(store.records[1]?.masterId, store.records[0]?.masterId);
+    assert.deepEqual(
+      store.records.map((r) => [r.id, r.revokedAt === undefined]),
+      [
+        [1, false],
+        [2, true],
+      ],
+    );
+    // A fresh pod with the stale list sees key 1 revoked and key 2 unreadable: it would need a key
+    // now.
+    await testResets.$testRun();
+    const lines = logger.$testCapture();
+    useMasters(MASTER_A);
+    dataProtection.attach('main', store);
+    await keyRing.refresh();
+    assert.equal(store.records.length, 2, 'no key 3 that would fork the ring');
+    const said = lines.find((l) => l.message.startsWith('no protection key is made'));
+    testMatch.like(said, { level: 'error', fields: { keyIds: [2] } });
   });
 
   test('[protect-t54] a store whose keys none of the master keys unwraps stops the load, no key is made', async () => {

@@ -135,7 +135,9 @@ days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 ho
 When the store holds keys and none of them unwraps with `PROTECT_MASTER_KEYS` (the master of
 another environment, or the old one removed before `rewrap`), the load fails with
 `leyyo.protect.master-key-mismatch`: the application does not start, and a running ring keeps its
-keys. Only an empty store gets a first key made on its own.
+keys. Only an empty store gets a first key made on its own. When only some keys do not unwrap and
+one of them is still live (a pod with a stale master list during a rotation), the ring makes no
+key of its own and logs an error at each refresh until the masters are corrected (protect-t69).
 
 Keys are never deleted by the package; old payloads need them (protect-t59). See `docs/design.md` of the
 repository for the format, the rotation and the threats it covers.

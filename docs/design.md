@@ -186,7 +186,10 @@ When the store holds keys and none of them unwraps (2026-11-27, protect-49), the
 under the wrong masters, a fork of the ring whose payloads the other pods, and this pod once the
 configuration is corrected, cannot read, while every stored cookie and field fails. The application
 does not start; a reload of a running ring keeps the keys it held. Only an empty store gets its
-first key on its own.
+first key on its own. When only some keys fail and one of them is live (not revoked, not expired:
+the newest key of a rotation that a pod with a stale master list cannot unwrap, 2026-12-14,
+protect-58), the ring still loads the keys it reads, so old payloads open, but makes no key: one
+made then would skip the unread key and fork the ring. It logs an error at each refresh instead.
 
 ## 7. Threats
 
