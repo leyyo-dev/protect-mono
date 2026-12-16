@@ -15,7 +15,14 @@ export { ProtectedTextMalformedError } from './errors/protected-text-malformed.e
 export { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
 export { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
 export { ProtectionHost } from './host.ts';
-export { keyRing, type CreateKeyOptions, type KeyRing, type KeyRingListener } from './key-ring.ts';
+export {
+  keyRing,
+  type CreateKeyOptions,
+  type KeyRing,
+  type KeyRingBroadcast,
+  type KeyRingListener,
+  type KeysChanged,
+} from './key-ring.ts';
 export type {
   ProtectionKeyChanges,
   ProtectionKeyInfo,

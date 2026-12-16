@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, logger, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
+import { config, hub, logger, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   dataProtection,
@@ -435,6 +435,61 @@ describe('the key ring', () => {
     stop();
     await keyRing.create();
     assert.deepEqual(heard, [[1], [1], [1, 2]]);
+  });
+
+  test('[protect-t71] broadcast: a change of the keys is published once, and a pod that hears it loads the ring again', async () => {
+    type Deliver = (topic: string, key: string | undefined, data: unknown) => Promise<void>;
+    const heard: Deliver[] = [];
+    const published: unknown[] = [];
+    hub.useTopics({
+      subscribe: (_topics, handler) => {
+        heard.push(handler);
+        return Promise.resolve(() => Promise.resolve());
+      },
+    });
+    onTestFinished(async () => {
+      await hub.stop();
+      hub.$testReset();
+    });
+    keyRing.broadcast({
+      topic: 'velo.keys-changed',
+      publish: (topic, data) => {
+        published.push({ topic, data });
+        return Promise.resolve();
+      },
+    });
+    await hub.start();
+    await hub.whenSynced();
+    const store = new MemoryKeyStore();
+    await ready(store);
+    // The first load of a pod publishes nothing; the key it made after it does.
+    const made = { topic: 'velo.keys-changed', data: { reason: 'keys-changed' } };
+    testMatch.same(published, [made]);
+    // A revocation of the default is two changes: the revoked key, then the key made in its place.
+    await keyRing.revoke(1);
+    testMatch.same(published, [made, made, made]);
+    // Another pod revoked the new default: this pod learns of it from the topic, and does not
+    // publish what it heard.
+    const [latest] = store.records.filter((r) => r.revokedAt === undefined);
+    assert.ok(latest);
+    await store.update(latest.id, { revokedAt: new Date().toISOString() });
+    assert.equal(keyRing.keys.find((k) => k.id === latest.id)?.revokedAt, undefined);
+    const deliver = heard.at(-1);
+    assert.ok(deliver);
+    await deliver('velo.keys-changed', undefined, { reason: 'keys-changed' });
+    assert.notEqual(keyRing.keys.find((k) => k.id === latest.id)?.revokedAt, undefined);
+    testMatch.same(published, [made, made, made]);
+  });
+
+  test('[protect-t72] broadcast twice is a developer error', () => {
+    const options = { topic: 'velo.keys-changed', publish: () => Promise.resolve() };
+    keyRing.broadcast(options);
+    assert.equal(
+      testTool.codeOf(() => {
+        keyRing.broadcast(options);
+      }),
+      'leyyo.protect.broadcast-set',
+    );
   });
 
   test('[protect-t31] only the newest maxKeys are held', async () => {

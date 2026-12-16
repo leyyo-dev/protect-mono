@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-16)
+
+keyRing.broadcast tells every pod of a change of the keys through the hub (protect-2)
+
 ## 2.0.26 (2026-12-14)
 
 Protect with an expired key only within a grace of renewBeforeMs (protect-50)

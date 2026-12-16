@@ -1,4 +1,4 @@
-import { config, DeveloperError, logger, settings, testResets } from '@leyyo/core';
+import { config, DeveloperError, hub, logger, settings, testResets } from '@leyyo/core';
 import { ProtectConfig } from './config/protect.config.ts';
 import { protectCrypto } from './crypto.ts';
 import type { ProtectionKeyInfo, ProtectionKeyStore, StoredProtectionKey } from './key-store.ts';
@@ -27,6 +27,23 @@ export interface CreateKeyOptions {
 
 /** Called when the keys of the ring changed after a load: a new key, a revocation, a new default. */
 export type KeyRingListener = (keys: readonly ProtectionKeyInfo[]) => void;
+
+/** What a pod publishes when its keys changed, so every pod loads the ring again. */
+export interface KeysChanged {
+  /** Only for the logs; the keys themselves never travel. */
+  readonly reason: 'keys-changed';
+}
+
+/** How a change of the keys reaches every pod at once (`keyRing.broadcast`). */
+export interface KeyRingBroadcast {
+  /**
+   * The topic every pod hears through the hub of `@leyyo/core` (area `protect`, broadcast); the
+   * application gives the hub its topic source (`hub.useTopics(brokerHubTopics(broker))`).
+   */
+  readonly topic: string;
+  /** Publishes on the topic: `(topic, data) => brokers.get().publish(topic, { data })`. */
+  readonly publish: (topic: string, data: KeysChanged) => Promise<void>;
+}
 
 /**
  * The keys of data protection, loaded from the store: which one protects new payloads (the
@@ -85,7 +102,17 @@ export interface KeyRing {
    * interval. Returns a function that stops it.
    */
   onChange(listener: KeyRingListener): () => void;
-  /** Forgets the keys and the listeners. Only for tests. */
+  /**
+   * Tells every pod of a change of the keys through a broker (once, at startup, before
+   * `lifecycle.start()`): a pod whose keys changed after its first load (a key it made or revoked,
+   * a new default) publishes on the topic, and every pod that hears it loads the ring again, so a
+   * revocation holds everywhere at once instead of within `ProtectSettings.refreshMs`. A pod that
+   * changed because it heard does not publish again, and a publish that fails is logged: the
+   * other pods then learn of the change at their next refresh, as without the broadcast.
+   * @throws {DeveloperError} `leyyo.protect.broadcast-set` when called twice.
+   */
+  broadcast(options: KeyRingBroadcast): void;
+  /** Forgets the keys, the listeners and the broadcast. Only for tests. */
   $testReset(): void;
 }
 
@@ -116,6 +143,11 @@ class KeyRingImpl implements KeyRing {
   private _loading: Promise<void> | undefined;
   private _signature = EMPTY_SIGNATURE;
   private _listeners: KeyRingListener[] = [];
+  private _broadcast: KeyRingBroadcast | undefined;
+  /** Stops hearing the broadcast topic; set while it is heard. */
+  private _unneed: (() => void) | undefined;
+  /** The loads running because another pod told of a change; what they find is not published. */
+  private _hearing = 0;
   private _missRefreshAt = 0;
   private _warnedExpired = new Set<number>();
   /** When the error of a key expired past its grace was logged last. */
@@ -252,6 +284,29 @@ class KeyRingImpl implements KeyRing {
     };
   }
 
+  broadcast(options: KeyRingBroadcast): void {
+    if (this._broadcast !== undefined) {
+      throw new DeveloperError(
+        'leyyo.protect.broadcast-set',
+        'The broadcast of the key ring is set twice',
+        {
+          topic: options.topic,
+          hint: 'One topic tells every pod of a change of the keys; a second one would publish every change twice.',
+          fix: 'Call keyRing.broadcast(...) once, at startup.',
+        },
+      );
+    }
+    this._broadcast = options;
+    this._unneed = hub.need('protect', options.topic, async () => {
+      this._hearing++;
+      try {
+        await this.load();
+      } finally {
+        this._hearing--;
+      }
+    });
+  }
+
   /**
    * The key to protect with now: the default key, else (no key active, e.g. the next key waits
    * for its activation) the latest key that was active, with a warning once. Past its expiry by
@@ -310,6 +365,10 @@ class KeyRingImpl implements KeyRing {
     this._loading = undefined;
     this._signature = EMPTY_SIGNATURE;
     this._listeners = [];
+    this._unneed?.();
+    this._unneed = undefined;
+    this._broadcast = undefined;
+    this._hearing = 0;
     this._missRefreshAt = 0;
     this._warnedExpired = new Set();
     this._expiredLoggedAt = Number.NEGATIVE_INFINITY;
@@ -355,8 +414,10 @@ class KeyRingImpl implements KeyRing {
     }
     this._keys = keys;
     this._unreadable = unreadable;
+    // What a pod finds at its first load is what the others hold already: nothing to publish.
+    const isFirst = !this._isLoaded;
     this._isLoaded = true;
-    this._tell();
+    this._tell(!isFirst && this._hearing === 0);
   }
 
   private _unwrap(stored: StoredProtectionKey, masters: readonly MasterKey[]): RingKey | undefined {
@@ -395,8 +456,11 @@ class KeyRingImpl implements KeyRing {
     };
   }
 
-  /** Tells the listeners when the keys or the default changed since the last load. */
-  private _tell(): void {
+  /**
+   * Tells the listeners when the keys or the default changed since the last load, and with
+   * `shouldPublish` the other pods (`broadcast`).
+   */
+  private _tell(shouldPublish: boolean): void {
     const keys = this.keys;
     const signature = `${keys.map((k) => `${String(k.id)}${k.revokedAt === undefined ? '' : 'r'}`).join(',')}|${String(this.defaultKey?.id)}`;
     if (signature === this._signature) {
@@ -409,6 +473,14 @@ class KeyRingImpl implements KeyRing {
       } catch (e) {
         log.warn('a listener of the key ring failed', e);
       }
+    }
+    const broadcast = this._broadcast;
+    if (shouldPublish && broadcast !== undefined) {
+      broadcast.publish(broadcast.topic, { reason: 'keys-changed' }).catch((e: unknown) => {
+        log.warn('the change of the key ring could not be published', e, {
+          topic: broadcast.topic,
+        });
+      });
     }
   }
 

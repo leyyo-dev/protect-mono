@@ -124,8 +124,26 @@ keyRing.keys; // id, createdAt, activatesAt, expiresAt, revokedAt, masterId; nev
 keyRing.defaultKey; // the key that protects now
 await keyRing.revoke(3, 'leaked in a log'); // its payloads fail; a new default at once
 await keyRing.rewrap(); // after a new master key was put first in PROTECT_MASTER_KEYS
-keyRing.onChange((keys) => broker.publish('velo.keys-changed', {})); // tell the other pods
+keyRing.onChange((keys) => audit.keysChanged(keys)); // a new key, a revocation, another default
 ```
+
+A pod learns of a key another pod made or revoked at its next refresh (`refreshMs`, an hour), so a
+revoked key still opens payloads elsewhere until then. `keyRing.broadcast` closes that gap through
+a broker: the pod whose keys changed publishes on a topic, and every pod that hears it through the
+hub of `@leyyo/core` loads the ring again (protect-t71). Set it once, at startup:
+
+```ts
+hub.useTopics(brokerHubTopics('main')); // the hub's topic source, once per application
+keyRing.broadcast({
+  topic: 'velo.keys-changed',
+  publish: (topic, data) => brokers.get().publish(topic, { data }),
+});
+```
+
+Only the fact travels (`{ reason: 'keys-changed' }`), never a key. A pod that changed because it
+heard does not publish again, and neither does the first load of a starting pod; a publish that
+fails is logged and the other pods fall back to their refresh. Twice is
+`leyyo.protect.broadcast-set`.
 
 `ProtectSettings` (`leyyo.protect.ProtectSettings` in the settings files): `keyLifetimeMs` (90
 days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 hour),
