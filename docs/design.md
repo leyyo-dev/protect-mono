@@ -26,6 +26,7 @@ leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
 | ----------------------- | ------------------- | ----------------------------------------------------------------------------- |
 | `@leyyo/protect`        | `workspaces/base`   | protectors, the key ring, the store contract, settings, master keys, the host |
 | `@leyyo/protect-entity` | `workspaces/entity` | `ProtectEntity`: the keys as records of `leyyo.protect.ProtectionKey`         |
+| `@leyyo/protect-sql`    | `workspaces/sql`    | `ProtectSql`: the keys as rows of one table on a connection of `@leyyo/sql`   |
 
 The key store is attached as every store of an area is (common-mono `docs/stores.md`):
 `ProtectEntity.create().configure({ store: 'main' }).attach()`, or `dataProtection.attach(name,

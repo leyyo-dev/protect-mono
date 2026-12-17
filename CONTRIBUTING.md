@@ -13,6 +13,8 @@ a CI runs needs it.
   `@leyyo/protect-entity` and a dev dependency for its tests. `@leyyo/protect-entity` takes
   `@leyyo/protect` linked with `"*"` and needs the `leyyoOwned` repository option of `@leyyo/entity`
   2.0.8.
+- `@leyyo/sql` (leyyo/sql-mono) comes from the registry; it is a peer dependency of
+  `@leyyo/protect-sql`, and its drivers are dev dependencies for the tests on real servers.
 - `@leyyo/protect` has no dependency besides `@leyyo/core` and Node's `node:crypto`; never add a
   crypto library.
 - Inside this repository packages resolve to their source through the `@leyyo/protect-mono`

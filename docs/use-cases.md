@@ -57,3 +57,22 @@ const link = dataProtection.forPurpose('velo.account.reset-link').protect(userId
 **protect-e55** protect-t53 — A one-time reset link recorded as used is sent again with its last character changed: Leyyo opens only the one canonical base64url text of a payload or a signature, so the other spellings of the same bytes fail as invalid instead of opening a second time past a record kept by the text; in NestJS a token decoded with `Buffer.from(text, 'base64url')` opens under every spelling
 
 **protect-d56** protect-t54, protect-t27 — A staging master key deployed to production, or the old master removed before `keyRing.rewrap()`: Leyyo refuses to start when no stored key unwraps (`leyyo.protect.master-key-mismatch`) and makes a first key only for an empty store, instead of quietly making a key of its own that the other pods cannot read while every stored cookie and field fails; in NestJS the key is one environment variable and a wrong one is found when decryption fails
+
+## Keeping the keys of the ring in the SQL database of the service (2026-12-18)
+
+**Situation.** A service keeps its data in PostgreSQL (or MySQL, SQL Server, Oracle) through
+`@leyyo/sql` and has no record store of `@leyyo/entity`; its data protection keys should live in
+the same database, made by the same deploy step as its other tables.
+
+**In NestJS.** ASP.NET's Data Protection has `PersistKeysToDbContext`; NestJS has nothing like it,
+so a service writes a table, a repository and the startup order by hand, and two pods that make
+the first key at once may both write one.
+
+**What Leyyo offers.** `ProtectSql.create().configure({ sql: 'main' }).attach()` of
+`@leyyo/protect-sql`: one row per key in `leyyo_protection_keys`, made by the schema step `protect`
+of `leyyo run core.schema` (or at start in development), ordered after the SQL connections and
+before the ring loads. Two pods that make a key at once collide on the primary key and one of them
+loads the other's; a missing table outside development stops the start with a developer error that
+names the deploy step.
+
+**protect-u81** protect-t73, protect-t74, protect-t75, protect-t76, protect-t77, protect-t80

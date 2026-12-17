@@ -172,8 +172,11 @@ class MyKeyStore implements ProtectionKeyStore {
 }
 ```
 
+`@leyyo/protect-sql` is such a store for a connection of `@leyyo/sql` (its table, its schema step
+and its order at bootstrap); `@leyyo/protect-entity` one for a record store.
+
 `ProtectionHost` loads the ring at bootstrap, so the store must be readable by then. A store on a
-pool that opens in the same stage (SQL, a document store) orders itself with a host of its own:
+pool that opens in the same stage (a document store, a SQL table of your own) orders itself with a host of its own:
 after the pool, and after its migrations when they make the table, before `ProtectionHost`.
 Without it the load runs first and fails with the pool's unavailable error (`SqlUnavailableError`).
 
@@ -192,7 +195,8 @@ export class KeyStoreOrder {
 }
 ```
 
-`@leyyo/protect-entity` does this for the record stores (`EntityKeyStoreHost`).
+`@leyyo/protect-entity` does this for the record stores (`EntityKeyStoreHost`), `@leyyo/protect-sql`
+for the SQL connections (`SqlKeyStoreHost`).
 
 ## Tests
 

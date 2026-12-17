@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-18)
+
+Add @leyyo/protect-sql, a key store on a SQL pool (protect-47)
+
 ## 2.0.27 (2026-12-16)
 
 keyRing.broadcast tells every pod of a change of the keys through the hub (protect-2)

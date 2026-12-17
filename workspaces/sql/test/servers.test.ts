@@ -1,0 +1,117 @@
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { config, connections, testResets } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { sqls, type SqlBase } from '@leyyo/sql';
+import { SqlMssql, SqlMssqlConfig } from '@leyyo/sql-mssql';
+import { SqlMysql, SqlMysqlConfig } from '@leyyo/sql-mysql';
+import { SqlOracle, SqlOracleConfig } from '@leyyo/sql-oracle';
+import { SqlPostgres, SqlPostgresConfig } from '@leyyo/sql-postgres';
+import { SqlKeyStore } from '../src/sql-key-store.ts';
+
+// Runs against real servers when SQL_POSTGRES_HOST, SQL_MYSQL_HOST, SQL_MSSQL_HOST or
+// SQL_ORACLE_HOST is set, with the other keys of their configs (ly-postgres, ly-mysql, ly-mssql,
+// ly-oracle); skipped otherwise. Each run has a table of its own and drops it at the end, so a
+// shared server is fine.
+const TABLE = `protect_keys_t${String(process.pid)}`;
+const PREFIXES = ['SQL_POSTGRES', 'SQL_MYSQL', 'SQL_MSSQL', 'SQL_ORACLE'] as const;
+// The keys as the process got them, before a config load clears the passwords.
+const KEYS = Object.fromEntries(
+  PREFIXES.flatMap((prefix) =>
+    Object.entries(testTool.envOf(prefix)).map(([key, value]) => [
+      `${prefix}_${key.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`,
+      value,
+    ]),
+  ),
+);
+
+/** The servers of the run: the database, whether its keys are set, and its connection. */
+const SERVERS: readonly (readonly [string, boolean, () => SqlBase])[] = [
+  [
+    'PostgreSQL',
+    testTool.envOf('SQL_POSTGRES')['host'] !== undefined,
+    () => SqlPostgres.create('main').configure(config.get(SqlPostgresConfig)).attach(),
+  ],
+  [
+    'MySQL',
+    testTool.envOf('SQL_MYSQL')['host'] !== undefined,
+    () => SqlMysql.create('main').configure(config.get(SqlMysqlConfig)).attach(),
+  ],
+  [
+    'SQL Server',
+    testTool.envOf('SQL_MSSQL')['host'] !== undefined,
+    // ly-mssql answers with a self-signed certificate.
+    () =>
+      SqlMssql.create('main')
+        .configure(config.get(SqlMssqlConfig))
+        .native({ options: { trustServerCertificate: true } })
+        .attach(),
+  ],
+  [
+    'Oracle',
+    testTool.envOf('SQL_ORACLE')['host'] !== undefined,
+    () => SqlOracle.create('main').configure(config.get(SqlOracleConfig)).attach(),
+  ],
+];
+
+const SET = SERVERS.filter(([, isSet]) => isSet);
+
+describe('the SQL key store on real servers', () => {
+  test.skipIf(SET.length === 0)(
+    '[protect-t80] keeps, refuses a taken id, changes and lists the keys on every server set',
+    async () => {
+      assert.ok(SET.length > 0);
+      for (const [name, , make] of SET) {
+        config.load({ sources: [testTool.source({ ...KEYS })] });
+        try {
+          await runOn(make());
+        } catch (e) {
+          // Names the server in the failure; the cause is kept.
+          throw new Error(`on ${name}`, { cause: e });
+        } finally {
+          await cleanUp();
+        }
+      }
+    },
+  );
+});
+
+/** Drops the table and closes the connections, so the next server starts from nothing. */
+async function cleanUp(): Promise<void> {
+  for (const db of sqls.list()) {
+    await db.execute(`DROP TABLE ${TABLE}`).catch(() => undefined);
+    await db.close();
+  }
+  connections.$testReset();
+  sqls.$testReset();
+  config.$testReset();
+  await testResets.$testRun();
+}
+
+/** Makes the table twice, inserts, refuses a taken id, changes and lists the keys. */
+async function runOn(db: SqlBase): Promise<void> {
+  await db.connect();
+  const store = new SqlKeyStore('main', TABLE, () => db);
+  assert.equal(await store.hasTable(), false);
+  await store.apply();
+  await store.apply();
+  assert.equal(await store.hasTable(), true);
+  assert.deepEqual(await store.plan(), []);
+  const key = {
+    id: 2,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    activatesAt: '2026-12-18T00:00:00.000Z',
+    expiresAt: '2027-03-18T00:00:00.000Z',
+    masterId: 'm1',
+    wrapped: 'w'.repeat(300),
+  };
+  assert.equal(await store.insert(key), true);
+  assert.equal(await store.insert({ ...key, id: 1 }), true);
+  assert.equal(await store.insert({ ...key, wrapped: 'other' }), false);
+  await store.update(2, { revokedAt: '2026-12-19T00:00:00.000Z', revokeReason: 'leaked' });
+  await store.update(1, { masterId: 'm2', wrapped: 'again' });
+  assert.deepEqual(await store.list(), [
+    { ...key, id: 1, masterId: 'm2', wrapped: 'again' },
+    { ...key, revokedAt: '2026-12-19T00:00:00.000Z', revokeReason: 'leaked' },
+  ]);
+}

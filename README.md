@@ -42,6 +42,7 @@ The design is in [`docs/design.md`](docs/design.md), the later work in
 | --------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
 | base      | `workspaces/base`   | `@leyyo/protect`        | protectors, the key ring and its rotation, the host (`x-be-component`) |
 | entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
+| sql       | `workspaces/sql`    | `@leyyo/protect-sql`    | the key store on a connection of `@leyyo/sql` (`x-be-component`)       |
 
 ```ts
 ProtectEntity.create().configure({ store: 'main' }).attach(); // PROTECT_MASTER_KEYS from the secrets
