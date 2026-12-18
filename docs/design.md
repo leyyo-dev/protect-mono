@@ -139,6 +139,32 @@ mac = HMAC-SHA256(HKDF-SHA256(ikm = data key, no salt, info = leyyo.protect.v1.m
 - The errors are those of `unprotect`, in the same order: invalid (MAC), unknown key, revoked key,
   expired. The MAC is compared in constant time.
 
+### Blind indexes (added 2026-12-18, protect-45)
+
+For a protected value that must still be found by equality, such as an `@Encrypted` field of
+leyyo/entity-mono marked searchable, `Protector.blind(text)` and `blindAll(text)`:
+
+```
+version (1, 0x82) | key id (4, big-endian) | mac (32)
+mac = HMAC-SHA256(HKDF-SHA256(ikm = data key, no salt, info = leyyo.protect.v1.blind + purposes),
+                  data)
+```
+
+- Deterministic for the same key, purposes and text, so a store compares it (`eq`, `in`, an
+  index) and never holds the text. 50 characters of base64url.
+- Its own info (`.blind`), so the key of an index is neither a message key nor a MAC key, and the
+  index of a text never equals a signature of it.
+- A rotation changes the index of new writes: a query takes `blindAll` (every key not revoked,
+  newest first) and looks for any of them; a value indexed under a revoked key is no longer found,
+  as its payload no longer opens. The key id in front says which key made an index, so a job can
+  index again what an older key made.
+- What it leaks: which records share a value (within the purposes; leyyo/entity-mono narrows them
+  by the isolation), and so the frequency of values; nothing more without the data key. A value of
+  few possible texts (a yes/no, a birth year) is guessed by trying each one under a stolen data
+  key, as any keyed hash is; such fields are not made searchable. The full 32-byte MAC is kept: a
+  truncated one would hide some equality behind collisions, but would make every query a filter to
+  check again.
+
 ## 6. Rotation
 
 The defaults are those of ASP.NET (`ProtectSettings`):

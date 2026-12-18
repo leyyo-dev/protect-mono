@@ -76,3 +76,29 @@ loads the other's; a missing table outside development stops the start with a de
 names the deploy step.
 
 **protect-u81** protect-t73, protect-t74, protect-t75, protect-t76, protect-t77, protect-t80
+
+## Finding a customer by an e-mail address that is stored encrypted (2026-12-18, protect-45)
+
+**Situation.** A CRM keeps the e-mail address and the national id of a customer encrypted, but the
+support desk finds a customer by typing one of them in, and a sign-up refuses an address that is
+taken.
+
+**In NestJS.** Nothing built in: an application adds a hash column by hand (often an unkeyed
+SHA-256, which anyone with the table reverses by trying the addresses they know) and keeps it in
+step with the encrypted column and the key rotation itself.
+
+**What Leyyo offers.** `protector.blind(text)` of `@leyyo/protect`: an HMAC-SHA256 under a key of
+the same ring, narrowed by the same purposes as the payload, so the index of one tenant or field
+never matches another's; `blindAll(text)` gives the index under every key not revoked, so a query
+still finds the records indexed before a rotation. On `@leyyo/entity`,
+`@Encrypted({ isSearchable: true })` writes it next to the payload and turns `eq` and `in` filters
+of the field into it.
+
+**What it brings.**
+
+- Equality search on a value the store never holds in clear, with the keys, the rotation and the
+  revocation of the ring that already protects it.
+- A stolen table alone gives no address back: without the data key an index cannot be tried.
+- Its leak is stated: equal values have equal indexes, so their frequency shows.
+
+**protect-u86** protect-t83, protect-t84, protect-t85

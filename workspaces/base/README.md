@@ -106,6 +106,26 @@ links.verify('/newsletters/unsubscribe?email=a%40velo.example', signature); // t
 `verify` throws the errors of `unprotect` above; `@leyyo/server` signs the links of its routes
 with it (`signedRoutes`).
 
+### Blind indexes
+
+A protected value cannot be compared in a store; its blind index can. `blind` gives the same
+index for the same text and purposes (an HMAC-SHA256 under a key of the ring, the key id in
+front, 50 characters), so a column or a field next to the payload finds the record by equality
+without holding the text. After a rotation new writes get the index of the new key, so a query
+looks for every index of `blindAll` (the keys not revoked, newest first).
+
+```ts
+const emails = dataProtection.forPurpose('velo.crm.customer-email').forPurpose('tenant=t1');
+row.email = emails.protect(email); // the value, read back with unprotect
+row.emailIndex = emails.blind(email.trim().toLowerCase()); // found by equality
+// a query: where emailIndex in (...)
+const indexes = emails.blindAll(input.trim().toLowerCase());
+```
+
+An index tells which records share a value and nothing more; normalize the text first when one
+value may be spelled several ways. `@Encrypted({ isSearchable: true })` of `@leyyo/entity` keeps
+one for a field and turns `eq` and `in` filters into it.
+
 A payload and a signature have one text: `unprotect` and `verify` refuse every other spelling of
 the same bytes (another last character, one more character) as `ProtectedPayloadInvalidError`.
 An application that records the one-time tokens it accepted keys the record on a hash of the

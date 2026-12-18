@@ -27,6 +27,11 @@ const SIGNATURE_VERSION = 0x81;
 const SIGNATURE_HEADER = 6;
 /** Bytes of an HMAC-SHA256. */
 const MAC = 32;
+/**
+ * The version byte of a blind index; like a signature's, its high bit keeps it apart from a
+ * payload's version.
+ */
+const BLIND_VERSION = 0x82;
 
 /** A signature taken apart, before its MAC is checked. */
 interface SignatureParts {
@@ -118,6 +123,16 @@ export interface ProtectCrypto {
     parts: SignatureParts,
     data: Uint8Array,
   ): boolean;
+  /**
+   * A blind index of `data` for the purposes under the data key `key` of the id `keyId`: an
+   * HMAC-SHA256 of the data under a key derived with HKDF-SHA256 from the data key and the
+   * purposes (info `leyyo.protect.v1.blind` and every purpose with its length; no salt), so the
+   * same data, key and purposes always give the same index, and the index of a signature's MAC key
+   * is never the same. In bytes: `version (1, 0x82) | key id (4, big-endian) | mac (32)`.
+   * @see RFC 2104
+   * @see RFC 5869
+   */
+  blind(key: Uint8Array, keyId: number, purposes: readonly string[], data: Uint8Array): Buffer;
   /** A new random data key. */
   newKey(): Buffer;
 }
@@ -268,6 +283,16 @@ class ProtectCryptoImpl implements ProtectCrypto {
     data: Uint8Array,
   ): boolean {
     return timingSafeEqual(this._mac(key, purposes, parts.header, data), parts.mac);
+  }
+
+  blind(key: Uint8Array, keyId: number, purposes: readonly string[], data: Uint8Array): Buffer {
+    const header = Buffer.alloc(5);
+    header.writeUInt8(BLIND_VERSION, 0);
+    header.writeUInt32BE(keyId, 1);
+    const blindKey = Buffer.from(
+      hkdfSync('sha256', key, Buffer.alloc(0), this._info('leyyo.protect.v1.blind', purposes), MAC),
+    );
+    return Buffer.concat([header, createHmac('sha256', blindKey).update(data).digest()]);
   }
 
   newKey(): Buffer {

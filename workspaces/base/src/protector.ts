@@ -79,6 +79,27 @@ export interface Protector {
    * revoked; {DeveloperError} `leyyo.protect.not-ready`.
    */
   verify(data: string, signature: string): void;
+  /**
+   * A blind index of a text, to find a stored value that is kept protected (protect-45): an
+   * HMAC-SHA256 of the text under a key derived from the default key of the ring and the purposes,
+   * with the key id in front; base64url (no padding), 50 characters. Unlike `protect`, the same
+   * text, key and purposes always give the same index, so a store can compare it (`eq`, `in`,
+   * a unique index) without ever holding the text; it tells which records share a value, and
+   * nothing more without the key. The text is not in it and cannot be read back. Normalize the
+   * text first (trim, lower case) when equal values may be spelled apart.
+   * @throws {DeveloperError}, {ProtectionKeyNotFoundError}, {ProtectedTextMalformedError} like
+   * `protect`.
+   * @see RFC 2104
+   */
+  blind(value: string): string;
+  /**
+   * The blind indexes of a text under every key of the ring that is not revoked, newest first:
+   * what a query looks for (`in`), so a value indexed before a rotation is still found. A revoked
+   * key's index is left out, as its payloads no longer open. Empty when the ring holds no key.
+   * @throws {DeveloperError} `leyyo.protect.not-ready`; {ProtectedTextMalformedError} for a text
+   * with a lone surrogate.
+   */
+  blindAll(value: string): readonly string[];
 }
 
 /** A protector of a chain of purposes. */
@@ -194,6 +215,27 @@ class ProtectorImpl implements Protector {
         expiredAt: new Date(parts.expiresAt).toISOString(),
       });
     }
+  }
+
+  blind(value: string): string {
+    protectorTool.checkReady();
+    this._checkText(value);
+    const key = ringAccess.current();
+    if (key === undefined) {
+      throw new ProtectionKeyNotFoundError({ purpose: this._label() });
+    }
+    return protectCrypto
+      .blind(key.material, key.id, this.purposes, Buffer.from(value, 'utf8'))
+      .toString('base64url');
+  }
+
+  blindAll(value: string): readonly string[] {
+    protectorTool.checkReady();
+    this._checkText(value);
+    const data = Buffer.from(value, 'utf8');
+    return ringAccess
+      .readable()
+      .map((k) => protectCrypto.blind(k.material, k.id, this.purposes, data).toString('base64url'));
   }
 
   /** Refuses a text UTF-8 cannot hold as it is (a lone surrogate would become U+FFFD). */

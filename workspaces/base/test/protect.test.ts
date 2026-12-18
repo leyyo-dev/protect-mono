@@ -877,3 +877,52 @@ describe('signatures', () => {
     );
   });
 });
+
+describe('blind indexes', () => {
+  test('[protect-t83] a blind index is the same for the same text and purposes, apart for another text or purpose', async () => {
+    await ready();
+    const emails = dataProtection.forPurpose('crm').forPurpose('email');
+    const index = emails.blind('ada@velo.example');
+    assert.match(index, /^[A-Za-z0-9_-]{50}$/);
+    assert.equal(emails.blind('ada@velo.example'), index);
+    assert.notEqual(emails.blind('bob@velo.example'), index);
+    assert.notEqual(
+      dataProtection.forPurpose('crm').forPurpose('phone').blind('ada@velo.example'),
+      index,
+    );
+    assert.notEqual(dataProtection.forPurpose('crm.email').blind('ada@velo.example'), index);
+    // Never the text, never a signature of it.
+    assert.equal(Buffer.from(index, 'base64url').includes('ada'), false);
+    assert.notEqual(emails.sign('ada@velo.example').slice(-43), index.slice(-43));
+    assert.ok(
+      testTool.errorOf(() => emails.blind('\uD800')) instanceof ProtectedTextMalformedError,
+    );
+  });
+
+  test('[protect-t84] after a rotation blindAll finds the index of the older key; a revoked key is left out', async () => {
+    await ready();
+    const emails = dataProtection.forPurpose('crm.email');
+    const before = emails.blind('ada@velo.example');
+    await keyRing.create({ activatesAt: new Date(START) });
+    assert.equal(defaultId(), 2);
+    const after = emails.blind('ada@velo.example');
+    assert.notEqual(after, before);
+    assert.deepEqual(emails.blindAll('ada@velo.example'), [after, before]);
+    await keyRing.revoke(1);
+    assert.deepEqual(emails.blindAll('ada@velo.example'), [emails.blind('ada@velo.example')]);
+    assert.equal(emails.blindAll('ada@velo.example').includes(before), false);
+  });
+
+  test('[protect-t85] nothing is indexed before the ring is loaded', () => {
+    dataProtection.attachMemory();
+    const emails = dataProtection.forPurpose('crm.email');
+    assert.equal(
+      testTool.codeOf(() => emails.blind('a')),
+      'leyyo.protect.not-ready',
+    );
+    assert.equal(
+      testTool.codeOf(() => emails.blindAll('a')),
+      'leyyo.protect.not-ready',
+    );
+  });
+});

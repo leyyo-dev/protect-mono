@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-18)
+
+protect: blind indexes, readable keys (protect-45)
+
 ## 2.0.28 (2026-12-18)
 
 Add @leyyo/protect-sql, a key store on a SQL pool (protect-47)

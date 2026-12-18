@@ -359,6 +359,18 @@ class KeyRingImpl implements KeyRing {
     return found;
   }
 
+  /**
+   * Every key that is not revoked, with its material, newest first: the keys a blind index of a
+   * stored value may have been made with (`Protector.blindAll`).
+   * @internal
+   */
+  readable(): { readonly id: number; readonly material: Uint8Array }[] {
+    return [...this._keys.values()]
+      .filter((k) => !k.isRevoked)
+      .sort((a, b) => b.info.id - a.info.id)
+      .map((k) => ({ id: k.info.id, material: k.material }));
+  }
+
   $testReset(): void {
     this._keys = new Map();
     this._isLoaded = false;
@@ -660,6 +672,11 @@ export const ringAccess = {
    * once per `unknownKeyRefreshMs`). Used by `Protector` to unprotect and verify.
    */
   find: (id: number) => keyRingImpl.find(id),
+  /**
+   * Every key that is not revoked, with its material, newest first. Used by `Protector` for the
+   * blind indexes a query looks for.
+   */
+  readable: () => keyRingImpl.readable(),
   /**
    * Sets where the ring finds the store it loads its keys from and writes new keys to: the `main`
    * of `dataProtection`, which sets it once.
