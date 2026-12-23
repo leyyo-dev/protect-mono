@@ -37,6 +37,14 @@ interface TransitAnswer {
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 /** A transit ciphertext: `vault:v<version>:<base64>`. */
 const CIPHERTEXT = /^vault:v(\d+):[A-Za-z0-9+/]+={0,2}$/;
+/**
+ * What the server says in a 400 of `decrypt` when the key is the trouble and not the ciphertext:
+ * the transit key is not there (`encryption key not found`), or it is of a kind that cannot open
+ * a wrapping of this provider (a derived key: `missing 'context' for key derivation`; a key
+ * without associated data: `'associated_data' provided for non-AEAD cipher suite rsa-2048`).
+ */
+const KEY_GONE = /encryption key not found/i;
+const KEY_UNUSABLE = /key derivation|non-AEAD/i;
 
 /**
  * The transit engine of HashiCorp Vault or OpenBao as the master key provider of `@leyyo/protect`
@@ -121,7 +129,10 @@ export class VaultMasterKeyProvider implements MasterKeyProvider {
   /**
    * `decrypt` with the key the master id names; `undefined` when the ciphertext is not of the
    * version the master id names, or the server refuses it (400: the tag does not hold, the
-   * ciphertext is not one, or its version is below `min_decryption_version`).
+   * ciphertext is not one, its version is below `min_decryption_version` or above the newest).
+   * @throws {MasterKeyUnavailableError} also for a 400 that is about the key and not the
+   * ciphertext: the transit key is gone (`key-not-found`) or of a kind that cannot open it
+   * (`key-unusable`).
    */
   async unwrap(wrapped: WrappedDataKey, binding: string): Promise<Buffer | undefined> {
     const parts = this._partsOf(wrapped.masterId);
@@ -149,7 +160,13 @@ export class VaultMasterKeyProvider implements MasterKeyProvider {
       plaintext = (reply.body as TransitAnswer | null | undefined)?.data?.plaintext;
     } catch (e) {
       if (e instanceof BadRequestError) {
-        return undefined;
+        const reason = this._keyTroubleOf(e);
+        if (reason === undefined) {
+          return undefined;
+        }
+        // The key of a master id is one of the configured ones, so a changed record cannot
+        // bring this about: it is the server's key that is missing or of the wrong kind.
+        throw new MasterKeyUnavailableError({ ...use, reason, serviceStatus: 400 });
       }
       throw MasterKeyUnavailableError.about(use, e);
     }
@@ -157,6 +174,20 @@ export class VaultMasterKeyProvider implements MasterKeyProvider {
       throw new MasterKeyUnavailableError({ ...use, reason: 'unexpected-answer' });
     }
     return Buffer.from(plaintext, 'base64');
+  }
+
+  /**
+   * Why a 400 of `decrypt` is about the key and not the ciphertext, from the `errors` of the
+   * answer; `undefined` when it is about the ciphertext ("does not open").
+   */
+  private _keyTroubleOf(refused: BadRequestError): 'key-not-found' | 'key-unusable' | undefined {
+    const body = refused.sensitive['body'] as { readonly errors?: unknown } | null | undefined;
+    const errors = Array.isArray(body?.errors) ? body.errors : [];
+    const said = errors.filter((e): e is string => typeof e === 'string').join('\n');
+    if (KEY_GONE.test(said)) {
+      return 'key-not-found';
+    }
+    return KEY_UNUSABLE.test(said) ? 'key-unusable' : undefined;
   }
 
   /**

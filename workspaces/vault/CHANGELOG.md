@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1 (2026-12-23)
+
+protect-vault: a deleted or unusable key is unavailable, not a tampered value; real-server tests on Vault (protect-115)
+
 ## 2.0.0 (2026-12-23)
 
 protect: master keys in a key management service (AWS KMS, Cloud KMS, Key Vault, Vault Transit) through masterKeys.use, the binding of a key kept by each (protect-1)

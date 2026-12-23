@@ -158,11 +158,38 @@ then goes. Cookies, tokens, encrypted fields and the key table keep their format
   authenticates the binding (on Azure Key Vault, whose RSA wrap binds nothing, the wrapping is
   signed by the vault key).
 - A rotation in the service needs one `keyRing.rewrap()`, or nothing on AWS.
-- The limit is stated: the four drivers were tested on fakes of their clients, not yet on the
-  services.
+- The limit is stated: the Vault driver ran against a real server (below); the other three
+  were tested on fakes of their clients, not yet on the services.
 
 **protect-u113** protect-t99, protect-t100, protect-t101, protect-t102, protect-t109, protect-t110,
 protect-t111, protect-t112
+
+## The transit key was deleted by mistake (2026-12-23, protect-115)
+
+**Situation.** At a logistics company an operator cleans up the transit keys of a staging mount
+and deletes the one of production with them. The next pods that start cannot open any data key.
+The on-call engineer has to learn in the first minute whether the key table was changed by an
+attacker or the key service lost its key: the two need opposite answers.
+
+**In NestJS.** Hand-made: the Vault client answers 400 for a deleted key as it does for a wrong
+ciphertext, and the code that wraps `decrypt` reports both as "cannot decrypt".
+
+**What Leyyo offers.** `@leyyo/protect-vault` reads the answer of the server: a wrapping that
+does not open with its binding is a key that was tampered with (`keyRing.tampered`,
+`ProtectionKeyTamperedError`), while a transit key that is gone, or of a kind that cannot open
+it, is a `MasterKeyUnavailableError` (503) with `reason: 'key-not-found'` or `'key-unusable'` and
+the master id. Running pods go on with the keys they hold, for at most
+`ProtectSettings.unwrapCacheMs`. It was run against a real Vault, with its own rotation and
+`min_decryption_version`, not only a fake.
+
+**What it brings.**
+
+- A lost key of the service raises an availability alarm that names the key, not a security
+  alarm on every stored key.
+- The time the running pods keep working is the time to restore the transit key from a backup.
+- The README names the policy that keeps a mistyped key name from making a new key.
+
+**protect-u126** protect-t116, protect-t117, protect-t118, protect-t119, protect-t120
 
 ## The key service is down, or its access is withdrawn (2026-12-23, protect-1)
 

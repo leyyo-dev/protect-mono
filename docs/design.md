@@ -435,6 +435,14 @@ dependency of the driver only.
   nothing, so the first wrap of a process opens what it made with another binding and refuses to
   go on when that works (`leyyo.protect.vault.binding-ignored`). "Does not open": a 400 of
   `decrypt`, and a ciphertext whose version is not the one of the master id, which is not sent.
+  Not every 400 of `decrypt`, though (2026-12-23, seen on a real Vault): `encryption key not
+found` (the transit key is gone) and the answers for a derived key or a key without associated
+  data are about the key, and are `MasterKeyUnavailableError` (`key-not-found`, `key-unusable`).
+  The key of a master id is always one of the configured names, so a writer of the store cannot
+  bring these answers about; read as "does not open" they would show every stored key as
+  tampered with after an operator's mistake. The answers are told apart by the text of the
+  server's `errors`, since the status is 400 for all of them (a decision of the agent that ran
+  protect-115, not the user's).
 - **Azure Key Vault** (`@azure/keyvault-keys`, an RSA key). The one service without additional
   data: `wrapKey` (RSA-OAEP-256) binds nothing, and the public key wraps, so a wrapping made with
   it alone would let a writer of the store put in a key of their own, which the master keys of the
@@ -448,16 +456,29 @@ dependency of the driver only.
 
 ### What was verified, and what was not (2026-12-23)
 
-Every driver was tested on a fake of its client that encrypts for real, never on its service:
-
-- The leyyo test containers (leyyo/docker-compose) have no Vault or OpenBao.
-- Their LocalStack runs SNS and SQS only (`SERVICES: sns,sqs`), so not KMS.
-- There is no emulator of Cloud KMS or of the keys of Key Vault, and no account of any of the
-  four (the `acc` level of the to-do list).
+- **Vault Transit: on a real server** (protect-115, the same day): `ly-vault` of
+  leyyo/docker-compose, HashiCorp Vault 2.2.3 in dev mode (protect-t116 to protect-t120). The
+  paths, the fields, the ciphertext form, `key_version`, the rotation and
+  `min_decryption_version` were as assumed, and Vault authenticates `associated_data` (it answers
+  `cipher: message authentication failed` for another binding and for none). What the server
+  showed that the fake had not: a deleted key answers 400 like a bad ciphertext (fixed, see the
+  driver above); `encrypt` with a token that may create makes a missing key (the README now asks
+  for `update` alone); a key without associated data is refused by the server at `encrypt`, so on
+  a current server the probe of the first wrap never fires, and it stays for old servers and is
+  tested on the fake. Not tried: OpenBao, a sealed server, a renewed token.
+- **AWS KMS: still on the fake.** `kms` was added to the `SERVICES` of `ly-localstack`, but the
+  LocalStack image asks for an account token at start (`LOCALSTACK_AUTH_TOKEN`) and stops
+  without one, so nothing ran against it.
+- **Cloud KMS, Key Vault: still on the fakes.** There is no emulator of either and no account
+  (the `acc` level of the to-do list).
 
 The fakes hold what the drivers assume of each service (the fields, the error names and codes
 above), so they prove the contract, the binding and the key ring on top, not the services. The
-four packages are `experimental`, and each README says so.
+sibling drivers were read again for the defect found on Vault (a missing key read as "does not
+open"): AWS reads only `InvalidCiphertextException` and `IncorrectKeyException` so, Cloud KMS only
+`INVALID_ARGUMENT` (a missing key is `NOT_FOUND`), Key Vault only a signature that does not
+verify; none of them has it, as far as their fakes and documents say. The four packages are
+`experimental`, and each README says so.
 
 ## 9. Extension points (`prd.2`)
 

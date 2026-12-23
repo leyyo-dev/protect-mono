@@ -87,9 +87,10 @@ Once, at startup, before `lifecycle.start()`. The role of the application needs 
 ## Verified on
 
 A fake of the client's `send` that encrypts for real (AES-256-GCM, the context as additional data)
-and fails with the error names of KMS; **not** on KMS itself and not on LocalStack: the leyyo test
-containers start LocalStack with SNS and SQS only. The package is `experimental` until it ran
-against an account.
+and fails with the error names of KMS; **not** on KMS itself and not on LocalStack: `ly-localstack`
+of leyyo/docker-compose lists `kms` in its `SERVICES` since 2026-12-23, but the image does not
+start without an account token (`LOCALSTACK_AUTH_TOKEN`), so no test ran against it. The package
+is `experimental` until it ran against an account or a LocalStack.
 
 ## What the key ring does with it
 

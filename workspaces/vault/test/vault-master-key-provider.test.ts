@@ -157,7 +157,7 @@ afterEach(async () => {
 });
 
 describe('VaultMasterKeyProvider', () => {
-  test('[protect-t112] Vault Transit wraps and unwraps the data keys of the ring, bound by the associated data; a server that ignores it is refused (a fake of the HTTP API: no Vault container in the catalog)', async () => {
+  test('[protect-t112] Vault Transit wraps and unwraps the data keys of the ring, bound by the associated data; a server that ignores it is refused (a fake of the HTTP API; the real server is protect-t116 to protect-t120)', async () => {
     const transit = vaultOf();
     const provider = new VaultMasterKeyProvider({ client: 'vault', key: 'protect' });
     assert.equal(provider.name, 'vault-transit');
@@ -200,6 +200,21 @@ describe('VaultMasterKeyProvider', () => {
     transit.minDecryptionVersion = 2;
     assert.equal(await provider.unwrap(wrapped, 'binding-1'), undefined);
     transit.minDecryptionVersion = 1;
+    // A transit key that is not there is no "does not open": the 400 of the server says so.
+    const moved = new VaultMasterKeyProvider({
+      client: 'vault',
+      key: 'protect',
+      oldKeys: ['gone'],
+    });
+    const gone = await testTool.rejectionOf(
+      moved.unwrap(
+        { masterId: 'vault-transit:transit/gone:v1', wrapped: wrapped.wrapped },
+        'binding-1',
+      ),
+    );
+    assert.ok(gone instanceof MasterKeyUnavailableError);
+    assert.equal(gone.params['reason'], 'key-not-found');
+    assert.equal(gone.params['serviceStatus'], 400);
 
     // Down, sealed, throttled: MasterKeyUnavailableError, without the data key.
     for (const failure of [503, 500, 429, 404]) {

@@ -38,6 +38,12 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.protect`), made with 
   of `@leyyo/protect/testing` attached as `main`) with a fake clock
   (`vi.useFakeTimers({ toFake: ['Date'] })`), the record store on the memory record store of
   `@leyyo/entity/testing`; no container is needed.
+- Tests on real servers run only when their keys are set (`testTool.envOf`) and are skipped
+  otherwise; the keys are in the README of leyyo/docker-compose's `test-containers`:
+  `@leyyo/protect-sql` on `ly-postgres`, `ly-mysql`, `ly-mssql` and `ly-oracle` (`SQL_*`),
+  `@leyyo/protect-vault` on `ly-vault` (`PROTECT_VAULT_URL`, `PROTECT_VAULT_TOKEN`).
+- `@leyyo/http-fetch` is a dev dependency of `@leyyo/protect-vault`, for its tests on a real
+  server only.
 
 ## Before committing
 
