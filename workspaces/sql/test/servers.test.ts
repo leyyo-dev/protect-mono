@@ -8,6 +8,7 @@ import { SqlMysql, SqlMysqlConfig } from '@leyyo/sql-mysql';
 import { SqlOracle, SqlOracleConfig } from '@leyyo/sql-oracle';
 import { SqlPostgres, SqlPostgresConfig } from '@leyyo/sql-postgres';
 import { SqlKeyStore } from '../src/sql-key-store.ts';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against real servers when SQL_POSTGRES_HOST, SQL_MYSQL_HOST, SQL_MSSQL_HOST or
 // SQL_ORACLE_HOST is set, with the other keys of their configs (ly-postgres, ly-mysql, ly-mssql,
@@ -25,56 +26,91 @@ const KEYS = Object.fromEntries(
   ),
 );
 
-/** The servers of the run: the database, whether its keys are set, and its connection. */
-const SERVERS: readonly (readonly [string, boolean, () => SqlBase])[] = [
-  [
-    'PostgreSQL',
-    testTool.envOf('SQL_POSTGRES')['host'] !== undefined,
-    () => SqlPostgres.create('main').configure(config.get(SqlPostgresConfig)).attach(),
-  ],
-  [
-    'MySQL',
-    testTool.envOf('SQL_MYSQL')['host'] !== undefined,
-    () => SqlMysql.create('main').configure(config.get(SqlMysqlConfig)).attach(),
-  ],
-  [
-    'SQL Server',
-    testTool.envOf('SQL_MSSQL')['host'] !== undefined,
-    // ly-mssql answers with a self-signed certificate.
-    () =>
-      SqlMssql.create('main')
-        .configure(config.get(SqlMssqlConfig))
-        .native({ options: { trustServerCertificate: true } })
-        .attach(),
-  ],
-  [
-    'Oracle',
-    testTool.envOf('SQL_ORACLE')['host'] !== undefined,
-    () => SqlOracle.create('main').configure(config.get(SqlOracleConfig)).attach(),
-  ],
-];
+/**
+ * Makes the table twice, inserts, refuses a taken id, changes and lists the keys on the
+ * connection `make` gives, then drops the table.
+ */
+async function runServer(make: () => SqlBase): Promise<void> {
+  config.load({ sources: [testTool.source({ ...KEYS })] });
+  try {
+    await runOn(make());
+  } finally {
+    await cleanUp();
+  }
+}
 
-const SET = SERVERS.filter(([, isSet]) => isSet);
+// A server each, so each has its own line in docs/real-runs.json.
+describe.skipIf(testTool.envOf('SQL_POSTGRES')['host'] === undefined)(
+  'the SQL key store on PostgreSQL',
+  () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/protect-sql',
+      target: 'PostgreSQL 16 (postgres:16-alpine)',
+      kind: 'container',
+    });
+    test('[protect-t80] keeps, refuses a taken id, changes and lists the keys on PostgreSQL', async () => {
+      await assert.doesNotReject(
+        runServer(() =>
+          SqlPostgres.create('main').configure(config.get(SqlPostgresConfig)).attach(),
+        ),
+      );
+    });
+  },
+);
 
-describe('the SQL key store on real servers', () => {
-  test.skipIf(SET.length === 0)(
-    '[protect-t80] keeps, refuses a taken id, changes and lists the keys on every server set',
-    async () => {
-      assert.ok(SET.length > 0);
-      for (const [name, , make] of SET) {
-        config.load({ sources: [testTool.source({ ...KEYS })] });
-        try {
-          await runOn(make());
-        } catch (e) {
-          // Names the server in the failure; the cause is kept.
-          throw new Error(`on ${name}`, { cause: e });
-        } finally {
-          await cleanUp();
-        }
-      }
-    },
-  );
-});
+describe.skipIf(testTool.envOf('SQL_MYSQL')['host'] === undefined)(
+  'the SQL key store on MySQL',
+  () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/protect-sql',
+      target: 'MySQL 8.4 (mysql:8.4)',
+      kind: 'container',
+    });
+    test('[protect-t127] keeps, refuses a taken id, changes and lists the keys on MySQL', async () => {
+      await assert.doesNotReject(
+        runServer(() => SqlMysql.create('main').configure(config.get(SqlMysqlConfig)).attach()),
+      );
+    });
+  },
+);
+
+describe.skipIf(testTool.envOf('SQL_MSSQL')['host'] === undefined)(
+  'the SQL key store on SQL Server',
+  () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/protect-sql',
+      target: 'SQL Server 2025 (mcr.microsoft.com/mssql/server:2025-latest)',
+      kind: 'container',
+    });
+    test('[protect-t128] keeps, refuses a taken id, changes and lists the keys on SQL Server', async () => {
+      await assert.doesNotReject(
+        runServer(() =>
+          // ly-mssql answers with a self-signed certificate.
+          SqlMssql.create('main')
+            .configure(config.get(SqlMssqlConfig))
+            .native({ options: { trustServerCertificate: true } })
+            .attach(),
+        ),
+      );
+    });
+  },
+);
+
+describe.skipIf(testTool.envOf('SQL_ORACLE')['host'] === undefined)(
+  'the SQL key store on Oracle',
+  () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/protect-sql',
+      target: 'Oracle Database 23ai Free (gvenzl/oracle-free:23-slim)',
+      kind: 'container',
+    });
+    test('[protect-t129] keeps, refuses a taken id, changes and lists the keys on Oracle', async () => {
+      await assert.doesNotReject(
+        runServer(() => SqlOracle.create('main').configure(config.get(SqlOracleConfig)).attach()),
+      );
+    });
+  },
+);
 
 /** Drops the table and closes the connections, so the next server starts from nothing. */
 async function cleanUp(): Promise<void> {

@@ -106,6 +106,8 @@ table that exists:
 ## Tests
 
 The store runs on SQLite in memory in the tests (protect-t73 to protect-t79). Against real servers
-(ly-postgres, ly-mysql, ly-mssql, ly-oracle of the leyyo test containers), protect-t80 runs when
-`SQL_POSTGRES_HOST`, `SQL_MYSQL_HOST`, `SQL_MSSQL_HOST` or `SQL_ORACLE_HOST` is set with the other
-keys of their configs; it passed on all four on 2026-12-18.
+(ly-postgres, ly-mysql, ly-mssql, ly-oracle of the leyyo test containers) each server has its own
+test, run when its host key is set with the other keys of its config: protect-t80 on PostgreSQL
+(`SQL_POSTGRES_HOST`), protect-t127 on MySQL (`SQL_MYSQL_HOST`), protect-t128 on SQL Server
+(`SQL_MSSQL_HOST`) and protect-t129 on Oracle (`SQL_ORACLE_HOST`). As one test (protect-t80) it
+passed on all four on 2026-12-18.
