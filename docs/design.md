@@ -91,6 +91,25 @@ Taken while building it (2026-11-18):
   revocation reaches every pod within the hour. A pod that makes or revokes a key reloads at once;
   `keyRing.onChange` lets an application tell the other pods through its broker, so they call
   `keyRing.refresh()` before their interval. No broker is needed by the package itself.
+- **A SQL key store attached after `SqlKeyStoreHost.prepare`** (record-39, built 2026-12-23).
+  Before, the host made or checked the tables of the key stores attached by its bootstrap hook and
+  nothing else: `ProtectSql...attach()` inside a bootstrap hook that runs after it left the table
+  unmade in `development` and `test` and unchecked elsewhere, so the ring's load failed with the
+  database's own error (`no such table`), never with `leyyo.protect.sql.missing-table`. Now the
+  host watches the attaches (`createAttachWatch` of `@leyyo/core`) and gives a late key store the
+  same step as it is attached: nothing in a dry run, made in a schema run or where the start makes
+  the schema, checked elsewhere. The key store keeps that work (`SqlKeyStore.prepared`), so
+  `list`, `insert` and `update` wait for it: the ring that loads right after the attach reads a
+  table that exists, or fails with the missing-table error. `prepareLate` (`ready`, `verify`)
+  waits for the work begun inside the start and stops the start on its error, as `prepare` does;
+  for a key store attached while the application runs the error is logged (`a SQL key store
+attached after the start could not be prepared`) and never thrown into the caller of
+  `attach()`. The store has no connection of its own (`sqls.get(sql)` at every statement), so a
+  SQL connection attached late is the one `SqlHost` opened. The memory check and the load of the
+  ring are `@leyyo/protect`'s and unchanged: without a `main` the first load of the ring
+  (`ProtectionHost.load`) makes a memory one, so a `main` attached after that hook is refused as
+  before (`leyyo.protect.name-taken`). `@leyyo/protect-entity` was not looked at here
+  (entity-mono's schema host is another item) (protect-t141 to protect-t143).
 
 ## 4. Cryptography
 

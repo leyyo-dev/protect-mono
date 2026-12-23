@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 (2026-12-24)
+
+a store attached after the start is opened as it is attached (record-39)
+
 ## 2.0.2 (2026-12-23)
 
 tests: the suite passes against the built packages (test:dist); internals read from the source only

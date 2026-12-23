@@ -116,6 +116,8 @@ type SqlSource = () => SqlBase;
  */
 export class SqlKeyStore implements ProtectionKeyStore {
   private _dialect: SqlDialect | undefined;
+  /** The table being made or checked for a store attached after the host's hook. */
+  private _preparing: Promise<void> | undefined;
 
   /**
    * @param sqlName The name of the connection in `sqls`.
@@ -145,6 +147,7 @@ export class SqlKeyStore implements ProtectionKeyStore {
 
   /** Every stored key, in the order of their ids. */
   async list(): Promise<readonly StoredProtectionKey[]> {
+    await this._preparing;
     const { db } = this._resolve();
     const answer = await db.execute(`SELECT ${SELECTED} FROM ${this.table} ORDER BY id`);
     return answer.rows.map((r) => this._toKey(r));
@@ -152,6 +155,7 @@ export class SqlKeyStore implements ProtectionKeyStore {
 
   /** Inserts the key; `false` when a key has its id already. */
   async insert(key: StoredProtectionKey): Promise<boolean> {
+    await this._preparing;
     const { db, dialect } = this._resolve();
     const values = [
       key.id,
@@ -179,6 +183,7 @@ export class SqlKeyStore implements ProtectionKeyStore {
 
   /** Changes a stored key; a field set to `undefined` is cleared. */
   async update(id: number, changes: ProtectionKeyChanges): Promise<void> {
+    await this._preparing;
     const { db, dialect } = this._resolve();
     const fields = (Object.keys(CHANGED_COLUMNS) as (keyof ProtectionKeyChanges)[]).filter((f) =>
       Object.hasOwn(changes, f),
@@ -204,6 +209,23 @@ export class SqlKeyStore implements ProtectionKeyStore {
     for (const statement of dialect.create(this.table)) {
       await db.execute(statement);
     }
+  }
+
+  /**
+   * Takes the work that makes or checks the table of a store attached after the host's hook: a
+   * read or a write that comes meanwhile waits for it and fails with its error (the ring loaded
+   * right after the attach never reads a table that is still being made). Once it ended, failed
+   * or not, the store goes to the database again.
+   */
+  prepared(work: Promise<void>): void {
+    const preparing = work.finally(() => {
+      if (this._preparing === preparing) {
+        this._preparing = undefined;
+      }
+    });
+    // Read by whoever waits; never an unhandled rejection without one.
+    preparing.catch(() => undefined);
+    this._preparing = preparing;
   }
 
   /** Whether the table exists, asked on the database's catalog. */

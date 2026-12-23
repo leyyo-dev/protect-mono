@@ -99,6 +99,12 @@ table that exists:
   table there, so the ring of that run loads on an empty schema; its `--dry-run` makes nothing and
   loads no ring (protect-t77).
 
+A key store attached after that hook (inside a bootstrap hook that runs after it, or while the
+application runs) gets the same step as it is attached, and its reads and writes wait for it. A
+missing table of one attached inside the start stops the start with the same error; while the
+application runs it is logged as an error and the `attach()` does not throw (protect-t141 to
+protect-t143).
+
 | Key                           | Default                   | What it does                             |
 | ----------------------------- | ------------------------- | ---------------------------------------- |
 | `PROTECT_SQL_SCHEMA_ON_START` | `SCHEMA_ON_START` decides | makes the table of the keys at the start |
