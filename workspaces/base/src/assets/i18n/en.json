@@ -4,6 +4,7 @@
     "ProtectedTextMalformedError": "A text given to the purpose {{purpose}} is not well-formed",
     "ProtectedPayloadExpiredError": "A protected payload of the purpose {{purpose}} expired at {{expiredAt}}",
     "ProtectionKeyNotFoundError": "The key {{keyId}} of the purpose {{purpose}} is not in the key ring",
-    "ProtectionKeyRevokedError": "The key {{keyId}} of the purpose {{purpose}} is revoked"
+    "ProtectionKeyRevokedError": "The key {{keyId}} of the purpose {{purpose}} is revoked",
+    "ProtectionKeyTamperedError": "The key {{keyId}} of the purpose {{purpose}} is revoked; its record was tampered with"
   }
 }

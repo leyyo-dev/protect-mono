@@ -102,3 +102,32 @@ of the field into it.
 - Its leak is stated: equal values have equal indexes, so their frequency shows.
 
 **protect-u86** protect-t83, protect-t84, protect-t85
+
+## A leaked key stays revoked, also when someone can write the key table (2026-12-23, protect-3)
+
+**Situation.** A data key of a bank's customer portal leaked in a heap dump and was revoked. The
+attacker who has the key also got write access to the database through an injection in a report
+tool: they cannot read the master key, which lives in the secrets of the deployment, but they can
+change the key table, and they kept last week's backup of it. If they clear `revoked_at`, or put
+last week's row back, the forged session cookies they made with the leaked key work again.
+
+**In NestJS.** Nothing built in. A hand-made key table trusts its `revoked` column; the usual
+advice is "nobody may write that table", which is the assumption that just failed.
+
+**What Leyyo offers.** `keyRing.revoke(id)` of `@leyyo/protect` wraps the data key again in the
+same write, with a wrapping that says "revoked" and that only the master key makes: a cleared
+`revokedAt` changes nothing. Against the old row put back, the id goes into
+`PROTECT_REVOKED_KEYS`, next to the master keys; a running pod also remembers every revocation it
+saw. A lifted revocation is logged, listed in `keyRing.tampered`, and its payloads fail with
+`ProtectionKeyTamperedError`.
+
+**What it brings.**
+
+- A revocation that does not depend on who may write the key store.
+- The break-in shows: tampering has its own error class and log line, and the application keeps
+  running, so the writer of the table gets no off switch.
+- The limit is stated: without the id in `PROTECT_REVOKED_KEYS` (or a new master key), a pod that
+  starts after the old row was put back reads the key as live.
+
+**protect-u97** protect-t87, protect-t88, protect-t89, protect-t90, protect-t91, protect-t92,
+protect-t93, protect-t94, protect-t95, protect-t96

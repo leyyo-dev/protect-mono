@@ -1,6 +1,7 @@
 {
   "leyyo.protect.ProtectConfig": "2.0.0",
   "leyyo.protect.ProtectConfig.masterKeys": "2.0.0",
+  "leyyo.protect.ProtectConfig.revokedKeys": "2.0.0",
   "leyyo.protect.ProtectMemoryConfig": "2.0.0",
   "leyyo.protect.ProtectMemoryConfig.reason": "2.0.0",
   "leyyo.protect.ProtectSettings": "2.0.0",
@@ -14,5 +15,6 @@
   "leyyo.protect.ProtectedPayloadInvalidError": "2.0.0",
   "leyyo.protect.ProtectedTextMalformedError": "2.0.0",
   "leyyo.protect.ProtectionKeyNotFoundError": "2.0.0",
-  "leyyo.protect.ProtectionKeyRevokedError": "2.0.0"
+  "leyyo.protect.ProtectionKeyRevokedError": "2.0.0",
+  "leyyo.protect.ProtectionKeyTamperedError": "2.0.0"
 }

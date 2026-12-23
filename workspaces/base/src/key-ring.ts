@@ -58,6 +58,13 @@ export interface KeyRing {
   /** The key that protects new payloads now; `undefined` before the load or without any key. */
   readonly defaultKey: ProtectionKeyInfo | undefined;
   /**
+   * The ids of the keys whose revocation was lifted in the store (`revokedAt` removed, or the
+   * record put back as it was before the revocation), as the last load found them. They stay
+   * revoked: their payloads fail with `ProtectionKeyTamperedError`. `keyRing.revoke(id)` writes
+   * the revocation again.
+   */
+  readonly tampered: readonly number[];
+  /**
    * Reads the keys from the store, unwrapping each with its master key; a key that cannot be
    * unwrapped is left out with an error log. When the store holds keys and none of them unwraps
    * (master keys of another environment, or the old one removed before `rewrap`), the load fails
@@ -86,13 +93,16 @@ export interface KeyRing {
   /**
    * Revokes a key: its payloads fail with `ProtectionKeyRevokedError` on every pod after its next
    * reload, at once on this one. When it was the default, a new key is made, active at once.
-   * Keys are never deleted.
+   * Keys are never deleted. The wrapped key is sealed as revoked by the master key, so removing
+   * `revokedAt` in the store lifts nothing; against the record put back as it was before, list
+   * the id in `PROTECT_REVOKED_KEYS` (`ProtectConfig.revokedKeys`).
    * @throws {DeveloperError} like `load`; `leyyo.protect.unknown-key`.
    */
   revoke(id: number, reason?: string): Promise<void>;
   /**
    * Wraps every key again with the first master key (`PROTECT_MASTER_KEYS`), after a new master
-   * key was put in front; returns the number of keys changed. Then the old master key can go.
+   * key was put in front; returns the number of keys changed. Then the old master key can go. A
+   * revoked key that is not sealed as revoked yet (revoked by an older version) is sealed too.
    * @throws {DeveloperError} like `load`.
    */
   rewrap(): Promise<number>;
@@ -123,6 +133,10 @@ interface RingKey {
   readonly activatesAt: number;
   readonly expiresAt: number;
   readonly isRevoked: boolean;
+  /** Whether its wrapping says it is revoked (`_binding`), so `revokedAt` cannot just be removed. */
+  readonly isSealed: boolean;
+  /** Whether its revocation was lifted in the store; it stays revoked. */
+  readonly isTampered: boolean;
 }
 
 /** A master key with its id. */
@@ -154,6 +168,11 @@ class KeyRingImpl implements KeyRing {
   private _expiredLoggedAt = Number.NEGATIVE_INFINITY;
   /** The held keys of the store this pod could not unwrap at the last load (protect-58). */
   private _unreadable: readonly StoredProtectionKey[] = [];
+  /**
+   * The keys this pod has seen revoked since it started: a store that shows one of them as not
+   * revoked later was rolled back (protect-3).
+   */
+  private _seenRevoked = new Set<number>();
 
   get isLoaded(): boolean {
     return this._isLoaded;
@@ -174,6 +193,13 @@ class KeyRingImpl implements KeyRing {
    */
   useSource(source: () => ProtectionKeyStore): void {
     this._source = source;
+  }
+
+  get tampered(): readonly number[] {
+    return [...this._keys.values()]
+      .filter((k) => k.isTampered)
+      .map((k) => k.info.id)
+      .sort((a, b) => a - b);
   }
 
   async load(): Promise<void> {
@@ -238,7 +264,8 @@ class KeyRingImpl implements KeyRing {
 
   async revoke(id: number, reason?: string): Promise<void> {
     await this.load();
-    if (!this._keys.has(id)) {
+    const key = this._keys.get(id);
+    if (key === undefined) {
       throw new DeveloperError(
         'leyyo.protect.unknown-key',
         `The key ring has no key ${String(id)}`,
@@ -249,9 +276,16 @@ class KeyRingImpl implements KeyRing {
         },
       );
     }
+    // One write: the date for people, and the wrapping that says "revoked" for the ring. A store
+    // writer can remove the date, but cannot wrap the key as a live one again. The key keeps its
+    // master key (the one that unwrapped it); only `rewrap` moves a key to another.
+    const master = this._masters().find((m) => m.id === key.info.masterId);
     await this._storeOf().update(id, {
       revokedAt: new Date().toISOString(),
       ...(reason === undefined ? {} : { revokeReason: reason }),
+      ...(master === undefined
+        ? {}
+        : { wrapped: protectCrypto.wrap(master.key, key.material, this._binding(key.info, true)) }),
     });
     log.warn('a protection key was revoked', { keyId: id });
     await this.refresh();
@@ -265,10 +299,14 @@ class KeyRingImpl implements KeyRing {
     }
     let count = 0;
     for (const key of this._keys.values()) {
-      if (key.info.masterId !== master.id) {
+      if (key.info.masterId !== master.id || (key.isRevoked && !key.isSealed)) {
         await this._storeOf().update(key.info.id, {
           masterId: master.id,
-          wrapped: protectCrypto.wrap(master.key, key.material, this._binding(key.info)),
+          wrapped: protectCrypto.wrap(
+            master.key,
+            key.material,
+            this._binding(key.info, key.isRevoked),
+          ),
         });
         count++;
       }
@@ -345,7 +383,11 @@ class KeyRingImpl implements KeyRing {
    * reload in the background (at most once per `unknownKeyRefreshMs`).
    * @internal
    */
-  find(id: number): { readonly material: Uint8Array; readonly isRevoked: boolean } | undefined {
+  find(
+    id: number,
+  ):
+    | { readonly material: Uint8Array; readonly isRevoked: boolean; readonly isTampered: boolean }
+    | undefined {
     const found = this._keys.get(id);
     if (found === undefined && this._isLoaded) {
       const now = Date.now();
@@ -385,6 +427,7 @@ class KeyRingImpl implements KeyRing {
     this._warnedExpired = new Set();
     this._expiredLoggedAt = Number.NEGATIVE_INFINITY;
     this._unreadable = [];
+    this._seenRevoked = new Set();
   }
 
   private async _load(): Promise<void> {
@@ -401,8 +444,9 @@ class KeyRingImpl implements KeyRing {
     const held = stored.slice(0, limits.maxKeys);
     const keys = new Map<number, RingKey>();
     const unreadable: StoredProtectionKey[] = [];
+    const anchored = new Set(config.get(ProtectConfig).revokedKeys);
     for (const s of held) {
-      const key = this._unwrap(s, masters);
+      const key = this._unwrap(s, masters, anchored);
       if (key === undefined) {
         unreadable.push(s);
       } else {
@@ -425,14 +469,26 @@ class KeyRingImpl implements KeyRing {
       );
     }
     this._keys = keys;
-    this._unreadable = unreadable;
+    // A key known as revoked blocks nothing when its record no longer unwraps.
+    this._unreadable = unreadable.filter(
+      (s) => !anchored.has(s.id) && !this._seenRevoked.has(s.id),
+    );
+    for (const key of keys.values()) {
+      if (key.isRevoked) {
+        this._seenRevoked.add(key.info.id);
+      }
+    }
     // What a pod finds at its first load is what the others hold already: nothing to publish.
     const isFirst = !this._isLoaded;
     this._isLoaded = true;
     this._tell(!isFirst && this._hearing === 0);
   }
 
-  private _unwrap(stored: StoredProtectionKey, masters: readonly MasterKey[]): RingKey | undefined {
+  private _unwrap(
+    stored: StoredProtectionKey,
+    masters: readonly MasterKey[],
+    anchored: ReadonlySet<number>,
+  ): RingKey | undefined {
     const master = masters.find((m) => m.id === stored.masterId);
     if (master === undefined) {
       log.error('a protection key is wrapped by a master key that is not configured', {
@@ -452,20 +508,58 @@ class KeyRingImpl implements KeyRing {
       ...(stored.revokedAt === undefined ? {} : { revokedAt: stored.revokedAt }),
       ...(stored.revokeReason === undefined ? {} : { revokeReason: stored.revokeReason }),
     };
-    const material = protectCrypto.unwrap(master.key, stored.wrapped, this._binding(info));
+    // A live key is wrapped with the plain binding, a revoked one with the revoked binding: the
+    // wrapping, which only the master key makes, says which it is, whatever `revokedAt` says.
+    const plain = protectCrypto.unwrap(master.key, stored.wrapped, this._binding(info, false));
+    const material =
+      plain ?? protectCrypto.unwrap(master.key, stored.wrapped, this._binding(info, true));
     if (material === undefined) {
       log.error('a protection key cannot be unwrapped; it was changed in the store', {
         keyId: stored.id,
       });
       return undefined;
     }
+    const isSealed = plain === undefined;
+    const lifted = this._lifted(stored, isSealed, anchored);
+    if (lifted !== undefined) {
+      log.error('the revocation of a protection key was lifted in the store; it stays revoked', {
+        keyId: stored.id,
+        how: lifted,
+        hint: 'Someone who may write the key store changed the record of a revoked key; only keyRing.revoke writes a revocation, and nothing lifts one.',
+        fix: 'Find who writes the key store, then write the revocation again: await keyRing.revoke(id); keep the id in PROTECT_REVOKED_KEYS.',
+      });
+    }
     return {
       info,
       material,
       activatesAt: new Date(info.activatesAt).getTime(),
       expiresAt: new Date(info.expiresAt).getTime(),
-      isRevoked: info.revokedAt !== undefined,
+      isRevoked: isSealed || info.revokedAt !== undefined || lifted !== undefined,
+      isSealed,
+      isTampered: lifted !== undefined,
     };
+  }
+
+  /**
+   * How the revocation of a key was lifted in the store, `undefined` when it was not:
+   * `revoked-at-removed` (the wrapping says revoked, the record does not), or `record-put-back`
+   * (the whole record says live, but `PROTECT_REVOKED_KEYS` or this pod's own memory knows the key
+   * as revoked).
+   */
+  private _lifted(
+    stored: StoredProtectionKey,
+    isSealed: boolean,
+    anchored: ReadonlySet<number>,
+  ): 'revoked-at-removed' | 'record-put-back' | undefined {
+    if (stored.revokedAt !== undefined) {
+      return undefined;
+    }
+    if (isSealed) {
+      return 'revoked-at-removed';
+    }
+    return anchored.has(stored.id) || this._seenRevoked.has(stored.id)
+      ? 'record-put-back'
+      : undefined;
   }
 
   /**
@@ -474,7 +568,7 @@ class KeyRingImpl implements KeyRing {
    */
   private _tell(shouldPublish: boolean): void {
     const keys = this.keys;
-    const signature = `${keys.map((k) => `${String(k.id)}${k.revokedAt === undefined ? '' : 'r'}`).join(',')}|${String(this.defaultKey?.id)}`;
+    const signature = `${keys.map((k) => `${String(k.id)}${this._keys.get(k.id)?.isRevoked === true ? 'r' : ''}`).join(',')}|${String(this.defaultKey?.id)}`;
     if (signature === this._signature) {
       return;
     }
@@ -559,13 +653,22 @@ class KeyRingImpl implements KeyRing {
       expiresAt: new Date(activatesAt + this._settings().keyLifetimeMs).toISOString(),
       masterId: master.id,
     };
-    const wrapped = protectCrypto.wrap(master.key, protectCrypto.newKey(), this._binding(info));
+    const wrapped = protectCrypto.wrap(
+      master.key,
+      protectCrypto.newKey(),
+      this._binding(info, false),
+    );
     return (await store.insert({ ...info, wrapped })) ? info : undefined;
   }
 
-  /** What a wrapped key is bound to: its id and its times. */
-  private _binding(info: ProtectionKeyInfo): string {
-    return `leyyo.protect.key.v1|${String(info.id)}|${info.createdAt}|${info.activatesAt}|${info.expiresAt}`;
+  /**
+   * What a wrapped key is bound to: its id and its times, and, once it is revoked, that it is.
+   * A wrapping opens only with the binding it was made with, so a revoked key never opens as a
+   * live one.
+   */
+  private _binding(info: ProtectionKeyInfo, isRevoked: boolean): string {
+    const live = `leyyo.protect.key.v1|${String(info.id)}|${info.createdAt}|${info.activatesAt}|${info.expiresAt}`;
+    return isRevoked ? `${live}|revoked` : live;
   }
 
   /** The store of the ring: `dataProtection.get()`, read on every use, so a reset is seen. */

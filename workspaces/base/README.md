@@ -46,6 +46,7 @@ npm i @leyyo/protect-entity @leyyo/entity # the keys in the application's record
 
 ```sh
 PROTECT_MASTER_KEYS=$(openssl rand -base64 32)   # newest first, separated by ;
+PROTECT_REVOKED_KEYS=3;7                         # optional: the ids of revoked keys, see "Revocations"
 ```
 
 ```ts
@@ -88,6 +89,7 @@ can be passed as it is. Wrap the result to read it as text on Node.js:
 | `ProtectedPayloadExpiredError` | read after its `ttlMs` / `expiresAt`                           |
 | `ProtectionKeyNotFoundError`   | its key is not in the ring (a reload starts in the background) |
 | `ProtectionKeyRevokedError`    | its key was revoked                                            |
+| `ProtectionKeyTamperedError`   | its key is revoked and the store was changed to lift that      |
 | `ProtectedTextMalformedError`  | a text to protect or sign holds a lone surrogate (`'\uD800'`)  |
 
 ### Sign
@@ -145,6 +147,7 @@ keyRing.defaultKey; // the key that protects now
 await keyRing.revoke(3, 'leaked in a log'); // its payloads fail; a new default at once
 await keyRing.rewrap(); // after a new master key was put first in PROTECT_MASTER_KEYS
 keyRing.onChange((keys) => audit.keysChanged(keys)); // a new key, a revocation, another default
+keyRing.tampered; // the ids of the keys whose revocation was lifted in the store; [] is healthy
 ```
 
 A pod learns of a key another pod made or revoked at its next refresh (`refreshMs`, an hour), so a
@@ -178,6 +181,41 @@ another environment, or the old one removed before `rewrap`), the load fails wit
 keys. Only an empty store gets a first key made on its own. When only some keys do not unwrap and
 one of them is still live (a pod with a stale master list during a rotation), the ring makes no
 key of its own and logs an error at each refresh until the masters are corrected (protect-t69).
+
+### Revocations
+
+A revocation cannot be lifted, also not by someone who may write the key store (protect-3). Who
+is meant: a person or a process that can change the records of the store, but has neither the
+master keys nor the configuration of the pods.
+
+| What they do in the store                               | What happens                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| remove `revokedAt` (or change it)                       | caught on every pod, always: the key stays revoked (protect-t88)                |
+| put the whole record back as it was before              | caught on every pod that saw the revocation while it runs (protect-t89), and on |
+|                                                         | every pod that has the id in `PROTECT_REVOKED_KEYS` (protect-t90)               |
+| put the record back, then a pod starts without the list | **not caught**: that pod reads the key as live (protect-t91)                    |
+| add `revokedAt` to a live key, or damage a record       | the key is revoked or left out; they can refuse service, never read or lift     |
+
+How it works: `keyRing.revoke(id)` wraps the data key again in the same write, with a wrapping
+that says "revoked" and that only the master key makes, so the wrapping, not the `revokedAt`
+field, decides (protect-t87). The record of before the revocation is a genuine record of the
+master key, though: nothing inside the store tells it from the present, because whoever writes
+the store can put back everything in it. That needs a fact kept out of their reach, and there are
+two:
+
+- `PROTECT_REVOKED_KEYS`: after `keyRing.revoke(3)`, add `3` to it where the master keys are kept
+  and deploy; never remove an id. A listed key is revoked whatever the store says. This is the
+  step the operator owes; until it is deployed, only the running pods hold the revocation.
+- Or change the master key after the revocation (new one first, `keyRing.rewrap()`, old one
+  removed): the old record is wrapped by a master key that is gone and no longer unwraps
+  (protect-t95).
+
+A key whose revocation was lifted is logged as an error at every load, listed in
+`keyRing.tampered`, and its payloads and signatures fail with `ProtectionKeyTamperedError`, a
+`ProtectionKeyRevokedError`, so code that handles a revoked key needs no change (protect-t92).
+`await keyRing.revoke(id)` writes the revocation again (protect-t93). A key revoked before this
+(only `revokedAt`) stays revoked; `keyRing.rewrap()` gives it the wrapping (protect-t94). The date
+and the reason of a revocation are notes for people and are not authenticated.
 
 Keys are never deleted by the package; old payloads need them (protect-t59). See `docs/design.md` of the
 repository for the format, the rotation and the threats it covers.

@@ -15,4 +15,12 @@ export class ProtectConfig {
   @Field('List<leyyo.core.PlainText>')
   @Secret()
   masterKeys!: string[];
+  /**
+   * `PROTECT_REVOKED_KEYS`: the ids of revoked keys, separated by `;` (`3;7`). A key listed here
+   * is revoked whatever the key store says, so someone who may write the store cannot lift its
+   * revocation by putting its old record back; the list lives where the master keys live, out of
+   * that person's reach. Add an id after `keyRing.revoke(id)`; never remove one.
+   */
+  @Field('List<leyyo.core.Integer>')
+  revokedKeys: number[] = [];
 }

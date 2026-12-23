@@ -13,7 +13,9 @@ import {
   ProtectionHost,
   ProtectionKeyNotFoundError,
   ProtectionKeyRevokedError,
+  ProtectionKeyTamperedError,
   ProtectSettings,
+  type ProtectionKeyChanges,
   type StoredProtectionKey,
 } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
@@ -521,6 +523,186 @@ describe('the key ring', () => {
         [3, undefined],
       ],
     );
+  });
+});
+
+describe('a revocation cannot be lifted in the store (protect-3)', () => {
+  /** Loads the config with a master key and the ids of `PROTECT_REVOKED_KEYS`. */
+  function useRevoked(...ids: number[]): void {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ PROTECT_MASTER_KEYS: MASTER_A, PROTECT_REVOKED_KEYS: ids.join(';') }),
+      ],
+    });
+  }
+
+  /** What a writer of the store does: removes the revocation, with `record` puts it back whole. */
+  async function lift(
+    store: MemoryKeyStore,
+    id: number,
+    record?: StoredProtectionKey,
+  ): Promise<void> {
+    await store.update(id, {
+      revokedAt: undefined,
+      revokeReason: undefined,
+      ...(record === undefined ? {} : { wrapped: record.wrapped, masterId: record.masterId }),
+    } as unknown as ProtectionKeyChanges);
+  }
+
+  /** A pod that starts now: it remembers nothing of the ring. */
+  async function restart(): Promise<void> {
+    keyRing.$testReset();
+    await keyRing.refresh();
+  }
+
+  /** A store with key 1 revoked (key 2 is the default), the record of key 1 before, a payload of it. */
+  async function revoked(): Promise<{
+    store: MemoryKeyStore;
+    before: StoredProtectionKey;
+    payload: string;
+  }> {
+    const store = await ready();
+    const [before] = store.records;
+    assert.ok(before !== undefined);
+    const payload = dataProtection.forPurpose('t').protect('x');
+    await keyRing.revoke(1, 'leaked');
+    return { store, before, payload };
+  }
+
+  test('[protect-t87] a revocation wraps the key again, as a revoked one; a pod that starts reads it as revoked', async () => {
+    const { store, before, payload } = await revoked();
+    const [after] = store.records;
+    assert.notEqual(after?.wrapped, before.wrapped);
+    assert.equal(after?.revokedAt, new Date(START).toISOString());
+    await restart();
+    assert.deepEqual(keyRing.tampered, []);
+    const error = testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyRevokedError);
+    assert.ok(!(error instanceof ProtectionKeyTamperedError));
+  });
+
+  test('[protect-t88] attack: revokedAt removed from the record; the key stays revoked and its payloads say tampered', async () => {
+    const { store, payload } = await revoked();
+    const p = dataProtection.forPurpose('t');
+    await lift(store, 1);
+    assert.equal(store.records[0]?.revokedAt, undefined);
+    // Also on a pod that never saw the revocation, and without PROTECT_REVOKED_KEYS.
+    await restart();
+    assert.deepEqual(keyRing.tampered, [1]);
+    assert.equal(defaultId(), 2);
+    const error = testTool.errorOf(() => p.unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyTamperedError);
+    assert.ok(error instanceof ProtectionKeyRevokedError, 'handled where a revoked key is');
+    assert.equal(error.params['keyId'], 1);
+    assert.equal(p.blindAll('x').length, 1, 'no index under the key');
+  });
+
+  test('[protect-t89] attack: the record put back as it was before; a running pod remembers the revocation', async () => {
+    const { store, before, payload } = await revoked();
+    await lift(store, 1, before);
+    assert.deepEqual(
+      { ...store.records[0] },
+      { ...before, revokeReason: undefined, revokedAt: undefined },
+    );
+    await keyRing.refresh();
+    assert.deepEqual(keyRing.tampered, [1]);
+    assert.equal(defaultId(), 2);
+    const error = testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyTamperedError);
+  });
+
+  test('[protect-t90] attack: the record put back before a pod starts; PROTECT_REVOKED_KEYS keeps the key revoked', async () => {
+    const { store, before, payload } = await revoked();
+    await lift(store, 1, before);
+    useRevoked(1);
+    await restart();
+    assert.deepEqual(keyRing.tampered, [1]);
+    assert.equal(defaultId(), 2);
+    const error = testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyTamperedError);
+  });
+
+  test('[protect-t91] the stated limit: without PROTECT_REVOKED_KEYS a pod that starts after the record was put back reads it as live', async () => {
+    const { store, before, payload } = await revoked();
+    await lift(store, 1, before);
+    await restart();
+    assert.deepEqual(keyRing.tampered, []);
+    assert.equal(dataProtection.forPurpose('t').unprotect(payload), 'x');
+  });
+
+  test('[protect-t92] a signature of a key whose revocation was lifted is refused as tampered', async () => {
+    const store = await ready();
+    const p = dataProtection.forPurpose('t');
+    const signature = p.sign('x');
+    await keyRing.revoke(1);
+    await lift(store, 1);
+    await restart();
+    assert.ok(
+      testTool.errorOf(() => {
+        p.verify('x', signature);
+      }) instanceof ProtectionKeyTamperedError,
+    );
+  });
+
+  test('[protect-t93] revoking the key again writes the revocation back', async () => {
+    const { store, before, payload } = await revoked();
+    await lift(store, 1, before);
+    await keyRing.refresh();
+    await keyRing.revoke(1, 'again');
+    assert.deepEqual(keyRing.tampered, []);
+    assert.equal(store.records[0]?.revokeReason, 'again');
+    await restart();
+    assert.deepEqual(keyRing.tampered, []);
+    const error = testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyRevokedError);
+    assert.ok(!(error instanceof ProtectionKeyTamperedError));
+  });
+
+  test('[protect-t94] a key revoked by an older version (revokedAt only) is revoked, and rewrap seals it', async () => {
+    const store = await ready();
+    const payload = dataProtection.forPurpose('t').protect('x');
+    await store.update(1, { revokedAt: new Date(START).toISOString() });
+    await keyRing.refresh();
+    assert.deepEqual(keyRing.tampered, []);
+    assert.ok(
+      testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload)) instanceof
+        ProtectionKeyRevokedError,
+    );
+    assert.equal(await keyRing.rewrap(), 1);
+    assert.equal(await keyRing.rewrap(), 0);
+    await lift(store, 1);
+    await restart();
+    assert.deepEqual(keyRing.tampered, [1]);
+  });
+
+  test('[protect-t95] a revoked key stays sealed through a master key rotation; the old record then no longer unwraps', async () => {
+    const { store, before, payload } = await revoked();
+    useMasters(MASTER_B, MASTER_A);
+    assert.equal(await keyRing.rewrap(), 2);
+    useMasters(MASTER_B);
+    await lift(store, 1);
+    await restart();
+    assert.deepEqual(keyRing.tampered, [1]);
+    // The record of before the revocation is wrapped by the master key that is gone.
+    await lift(store, 1, before);
+    await restart();
+    assert.deepEqual(
+      keyRing.keys.map((k) => k.id),
+      [2],
+    );
+    const error = testTool.errorOf(() => dataProtection.forPurpose('t').unprotect(payload));
+    assert.ok(error instanceof ProtectionKeyNotFoundError);
+  });
+
+  test('[protect-t96] a key listed in PROTECT_REVOKED_KEYS and revoked in the store is not tampered; a listed key the store never revoked protects nothing', async () => {
+    const { store } = await revoked();
+    useRevoked(1, 2);
+    await restart();
+    // Key 1 is revoked in both; key 2 only in the list, so the store was changed or is behind.
+    assert.deepEqual(keyRing.tampered, [2]);
+    assert.equal(defaultId(), 3);
+    assert.equal(store.records.length, 3);
   });
 });
 

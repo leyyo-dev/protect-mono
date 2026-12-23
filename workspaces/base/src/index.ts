@@ -14,6 +14,7 @@ export { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid
 export { ProtectedTextMalformedError } from './errors/protected-text-malformed.error.ts';
 export { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
 export { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
+export { ProtectionKeyTamperedError } from './errors/protection-key-tampered.error.ts';
 export { ProtectionHost } from './host.ts';
 export {
   keyRing,

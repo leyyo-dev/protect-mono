@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-23)
+
+protect: a revocation is sealed in the key's wrapping and anchored outside the store (PROTECT_REVOKED_KEYS), so a store writer cannot lift it (protect-3)
+
 ## 2.0.29 (2026-12-18)
 
 protect: blind indexes, readable keys (protect-45)

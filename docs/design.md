@@ -197,6 +197,8 @@ day 178    key 3 made, active from day 180; and so on
   (`ProtectionKeyNotFoundError`, an error logged at most once an hour; protect-50, 2026-12-14), so
   new payloads never go under a key past its lifetime for good. Its payloads still open.
 - A ring with no usable key (empty, every key expired or revoked) gets a key active at once.
+- `keyRing.revoke(id)` wraps the data key again with the binding of a revoked key, in the write
+  that sets `revokedAt` (section 7, "A store that someone may write").
 - `keyRing.revoke(id)`: its payloads fail with `ProtectionKeyRevokedError`; when it was the default,
   a key active at once is made.
 - Keys are never deleted automatically: an old payload (a remember-me cookie, an encrypted field)
@@ -231,19 +233,58 @@ Covered:
 - A payload used for another purpose (a CSRF token as a session cookie, a field of one entity in
   another, one tenant's field in another tenant's record).
 - A leaked data key: revoke it; payloads made with it are refused everywhere after the next reload.
+- A store that someone may write, `revokedAt` removed: the wrapping says the key is revoked.
 - A master key to replace: `rewrap`.
 
 Not covered:
 
 - A process that is broken into: it holds the master key and the data keys in memory.
-- A store that someone may write: the revocation (`revokedAt`) is not authenticated, so such a
-  person can lift a revocation; the wrapped keys and their dates are bound and cannot be changed.
+- A store that someone may write, the record of a revoked key put back as it was before the
+  revocation, read by a pod that started after it and has neither the id in
+  `PROTECT_REVOKED_KEYS` nor a newer master key: see below.
+- A writer of the store refusing service: a damaged or deleted record, or `revokedAt` added to a
+  live key, makes its payloads fail. They read nothing and lift nothing with it.
 - Moving a protected field between two records of the same entity and tenant: the record id is not
   part of the purpose (todo).
 - Replay: a payload stays valid until its end; one-time tokens need a record of their own use.
   The record holds a hash of the decoded bytes (`Buffer.from(token, 'base64url')`), not the text;
   only the canonical text opens, but a record keyed on bytes stays right whatever the encoding.
 - Traffic analysis: the length of a payload follows the length of its value.
+
+### A store that someone may write (2026-12-23, protect-3)
+
+The attacker changes records of the key store at will, and kept copies of older records. They
+have no master key, cannot change the configuration of the pods (`PROTECT_*`) and are not inside
+a pod. The goal: a revoked key is never read as live again.
+
+- The binding of a wrapped key is `leyyo.protect.key.v1|id|createdAt|activatesAt|expiresAt`, and
+  for a revoked key the same with `|revoked` at its end. `revoke` wraps the key again with the
+  second one, with the master key that wrapped it. A load tries the first binding, then the
+  second: the one that opens says whether the key is revoked, whatever `revokedAt` says. A sealed
+  key without `revokedAt` is revoked and reported (`revoked-at-removed`).
+- `revokedAt` alone, on a key with the first binding, still revokes: a key revoked by an older
+  version, a `rewrap` of another pod that crossed a revocation, or a writer of the store, who
+  can refuse service anyway. `rewrap` seals such a key. Only the fact is bound, not the date or
+  the reason: a removed date could not be checked against anything.
+- Why this is not enough: the record of before the revocation (plain binding, no `revokedAt`) was
+  made by the master key and is valid for good. A MAC of `revokedAt`, a signed list of revoked
+  ids or a counter in the store do not help either: whoever writes the store puts the older list
+  or counter back with the record. A rollback of the whole store is, to a pod that only has the
+  master key, the store as it was. So something outside the store must say that time moved on.
+- The anchors, each out of the attacker's reach:
+  1. The memory of a running pod: a key it has seen revoked stays revoked until it ends.
+  2. `PROTECT_REVOKED_KEYS` (`ProtectConfig.revokedKeys`): the ids of revoked keys, kept with the
+     master keys. A listed key is revoked whatever the store says. It is a list of ids and not a
+     counter, because a counter only says that some revocation is missing, not which key to
+     refuse. The operator adds the id after a revocation; nothing else is asked of them.
+  3. A new master key (`rewrap`, old one removed): every older record stops unwrapping. The
+     heaviest of the three, and the only one that needs no list.
+- A key that an anchor knows as revoked while its record says live is revoked and reported
+  (`record-put-back`): an error log at every load, `keyRing.tampered`, and
+  `ProtectionKeyTamperedError` (a `ProtectionKeyRevokedError`) for its payloads. The load does not
+  fail for it: stopping the application would hand the writer of the store a switch.
+- What stays open: between a revocation and the deploy of its id (or of a new master key), a pod
+  that starts after the record was put back reads the key as live (protect-t91).
 
 ## 8. Why not a KMS now (2026-11-18)
 

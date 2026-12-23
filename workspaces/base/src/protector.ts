@@ -5,6 +5,7 @@ import { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid
 import { ProtectedTextMalformedError } from './errors/protected-text-malformed.error.ts';
 import { ProtectionKeyNotFoundError } from './errors/protection-key-not-found.error.ts';
 import { ProtectionKeyRevokedError } from './errors/protection-key-revoked.error.ts';
+import { ProtectionKeyTamperedError } from './errors/protection-key-tampered.error.ts';
 import { keyRing, ringAccess } from './key-ring.ts';
 
 /** The longest purpose, in characters. */
@@ -163,7 +164,9 @@ class ProtectorImpl implements Protector {
       throw new ProtectedPayloadInvalidError({ purpose });
     }
     if (key.isRevoked) {
-      throw new ProtectionKeyRevokedError({ purpose, keyId });
+      throw key.isTampered
+        ? new ProtectionKeyTamperedError({ purpose, keyId })
+        : new ProtectionKeyRevokedError({ purpose, keyId });
     }
     if (opened.expiresAt !== undefined && opened.expiresAt <= Date.now()) {
       throw new ProtectedPayloadExpiredError({
@@ -207,7 +210,9 @@ class ProtectorImpl implements Protector {
       throw new ProtectedPayloadInvalidError({ purpose });
     }
     if (key.isRevoked) {
-      throw new ProtectionKeyRevokedError({ purpose, keyId: parts.keyId });
+      throw key.isTampered
+        ? new ProtectionKeyTamperedError({ purpose, keyId: parts.keyId })
+        : new ProtectionKeyRevokedError({ purpose, keyId: parts.keyId });
     }
     if (parts.expiresAt !== undefined && parts.expiresAt <= Date.now()) {
       throw new ProtectedPayloadExpiredError({
