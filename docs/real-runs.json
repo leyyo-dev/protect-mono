@@ -1,0 +1,44 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/protect-sql",
+      "target": "PostgreSQL 16 (postgres:16-alpine)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/protect-sql",
+      "target": "MySQL 8.4 (mysql:8.4)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/protect-vault",
+      "target": "HashiCorp Vault 2.2 (hashicorp/vault:2.2)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 5
+    },
+    {
+      "package": "@leyyo/protect-sql",
+      "target": "SQL Server 2025 (mcr.microsoft.com/mssql/server:2025-latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/protect-sql",
+      "target": "Oracle Database 23ai Free (gvenzl/oracle-free:23-slim)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    }
+  ]
+}
