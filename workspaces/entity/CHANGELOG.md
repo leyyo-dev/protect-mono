@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.15 (2026-12-23)
+
+tests: the suite passes against the built packages (test:dist); internals read from the source only
+
 ## 2.0.14 (2026-12-23)
 
 loops over a set that changes page by keyset: reindex, updateMany, ACL moves, the mirror copy, the key list; page tokens are total across isolations (record-60)

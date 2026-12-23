@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { config, settings, tasks, testResets } from '@leyyo/core';
@@ -7,9 +7,19 @@ import { entitySchema, EntitySchemaHost, repositories } from '@leyyo/entity';
 import { RecordStoreHost, recordStores } from '@leyyo/record';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import { dataProtection, keyRing, ProtectionHost } from '@leyyo/protect';
-import { EntityKeyStoreHost, ProtectEntity } from '@leyyo/protect-entity';
-import { EntityKeyStore } from '../src/entity-key-store.ts';
-import { ProtectionKey } from '../src/protection-key.ts';
+import { EntityKeyStoreHost, ProtectEntity, ProtectionKey } from '@leyyo/protect-entity';
+import type { EntityKeyStore as EntityKeyStoreOfSource } from '../src/entity-key-store.ts';
+
+// `EntityKeyStore` is internal: its tests run on the sources only (see CONTRIBUTING.md). Under `dist` a
+// static import would load a second copy of the package beside the built one.
+const IS_DIST = process.env['LEYYO_TEST_MODE'] === 'dist';
+let EntityKeyStore: typeof EntityKeyStoreOfSource;
+
+beforeAll(async () => {
+  if (!IS_DIST) {
+    ({ EntityKeyStore } = await import('../src/entity-key-store.ts'));
+  }
+});
 
 const MASTER = randomBytes(32).toString('base64');
 
@@ -47,78 +57,90 @@ describe('the entity key store', () => {
     assert.equal((await store.list()).find((k) => k.id === 2)?.revokeReason, 'test');
   });
 
-  test('[protect-t42] a second insert of an id is refused, not thrown', async () => {
-    const memory = MemoryRecordStore.create().attach();
-    await memory.connect();
-    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
-    const key = {
-      id: 1,
-      createdAt: '2026-11-18T00:00:00.000Z',
-      activatesAt: '2026-11-18T00:00:00.000Z',
-      expiresAt: '2027-02-16T00:00:00.000Z',
-      masterId: 'm',
-      wrapped: 'w',
-    };
-    assert.equal(await store.insert(key), true);
-    assert.equal(await store.insert({ ...key, wrapped: 'other' }), false);
-    assert.equal((await store.list())[0]?.wrapped, 'w');
-  });
-
-  test('[protect-t67] lists every key, past one page, in the order of their ids whatever order they were stored in', async () => {
-    const memory = MemoryRecordStore.create().attach();
-    await memory.connect();
-    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
-    const ids = Array.from({ length: 150 }, (_, index) => index + 1);
-    // Stored out of order: the evens downwards, then the odds.
-    const stored = [...ids.filter((i) => i % 2 === 0).reverse(), ...ids.filter((i) => i % 2 === 1)];
-    for (const id of stored) {
-      await store.insert({
-        id,
+  test.skipIf(IS_DIST)(
+    '[protect-t42] a second insert of an id is refused, not thrown',
+    async () => {
+      const memory = MemoryRecordStore.create().attach();
+      await memory.connect();
+      const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
+      const key = {
+        id: 1,
         createdAt: '2026-11-18T00:00:00.000Z',
         activatesAt: '2026-11-18T00:00:00.000Z',
         expiresAt: '2027-02-16T00:00:00.000Z',
         masterId: 'm',
-        wrapped: `w${String(id)}`,
-      });
-    }
-    assert.deepEqual(
-      (await store.list()).map((k) => k.id),
-      ids,
-    );
-  });
+        wrapped: 'w',
+      };
+      assert.equal(await store.insert(key), true);
+      assert.equal(await store.insert({ ...key, wrapped: 'other' }), false);
+      assert.equal((await store.list())[0]?.wrapped, 'w');
+    },
+  );
 
-  test('[protect-t133] lists every key that is left when a key of a page it read is removed before the next page', async () => {
-    const memory = MemoryRecordStore.create().attach();
-    await memory.connect();
-    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
-    const ids = Array.from({ length: 150 }, (_, index) => index + 1);
-    for (const id of ids) {
-      await store.insert({
-        id,
-        createdAt: '2026-11-18T00:00:00.000Z',
-        activatesAt: '2026-11-18T00:00:00.000Z',
-        expiresAt: '2027-02-16T00:00:00.000Z',
-        masterId: 'm',
-        wrapped: `w${String(id)}`,
-      });
-    }
-    const repo = repositories.find(ProtectionKey);
-    assert.ok(repo !== undefined);
-    const list = repo.list.bind(repo);
-    let reads = 0;
-    repo.list = async (request, window) => {
-      const page = await list(request, window);
-      if (++reads === 1) {
-        // Someone removes a key record of the first page in the database meanwhile.
-        await repo.remove(1);
+  test.skipIf(IS_DIST)(
+    '[protect-t67] lists every key, past one page, in the order of their ids whatever order they were stored in',
+    async () => {
+      const memory = MemoryRecordStore.create().attach();
+      await memory.connect();
+      const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
+      const ids = Array.from({ length: 150 }, (_, index) => index + 1);
+      // Stored out of order: the evens downwards, then the odds.
+      const stored = [
+        ...ids.filter((i) => i % 2 === 0).reverse(),
+        ...ids.filter((i) => i % 2 === 1),
+      ];
+      for (const id of stored) {
+        await store.insert({
+          id,
+          createdAt: '2026-11-18T00:00:00.000Z',
+          activatesAt: '2026-11-18T00:00:00.000Z',
+          expiresAt: '2027-02-16T00:00:00.000Z',
+          masterId: 'm',
+          wrapped: `w${String(id)}`,
+        });
       }
-      return page;
-    };
-    const listed = (await store.list()).map((k) => k.id);
-    assert.equal(reads, 2);
-    // With an offset the second page would start one key late and pass key 101.
-    assert.deepEqual(listed.slice(1), ids.slice(1));
-  });
+      assert.deepEqual(
+        (await store.list()).map((k) => k.id),
+        ids,
+      );
+    },
+  );
+
+  test.skipIf(IS_DIST)(
+    '[protect-t133] lists every key that is left when a key of a page it read is removed before the next page',
+    async () => {
+      const memory = MemoryRecordStore.create().attach();
+      await memory.connect();
+      const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
+      const ids = Array.from({ length: 150 }, (_, index) => index + 1);
+      for (const id of ids) {
+        await store.insert({
+          id,
+          createdAt: '2026-11-18T00:00:00.000Z',
+          activatesAt: '2026-11-18T00:00:00.000Z',
+          expiresAt: '2027-02-16T00:00:00.000Z',
+          masterId: 'm',
+          wrapped: `w${String(id)}`,
+        });
+      }
+      const repo = repositories.find(ProtectionKey);
+      assert.ok(repo !== undefined);
+      const list = repo.list.bind(repo);
+      let reads = 0;
+      repo.list = async (request, window) => {
+        const page = await list(request, window);
+        if (++reads === 1) {
+          // Someone removes a key record of the first page in the database meanwhile.
+          await repo.remove(1);
+        }
+        return page;
+      };
+      const listed = (await store.list()).map((k) => k.id);
+      assert.equal(reads, 2);
+      // With an offset the second page would start one key late and pass key 101.
+      assert.deepEqual(listed.slice(1), ids.slice(1));
+    },
+  );
 
   test('[protect-t43] the ring is loaded at bootstrap after the record stores opened', async () => {
     MemoryRecordStore.create().attach();

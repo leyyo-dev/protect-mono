@@ -7,13 +7,14 @@ import { SqlMssql, SqlMssqlConfig } from '@leyyo/sql-mssql';
 import { SqlMysql, SqlMysqlConfig } from '@leyyo/sql-mysql';
 import { SqlOracle, SqlOracleConfig } from '@leyyo/sql-oracle';
 import { SqlPostgres, SqlPostgresConfig } from '@leyyo/sql-postgres';
-import { SqlKeyStore } from '../src/sql-key-store.ts';
 import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against real servers when SQL_POSTGRES_HOST, SQL_MYSQL_HOST, SQL_MSSQL_HOST or
 // SQL_ORACLE_HOST is set, with the other keys of their configs (ly-postgres, ly-mysql, ly-mssql,
 // ly-oracle); skipped otherwise. Each run has a table of its own and drops it at the end, so a
 // shared server is fine.
+// `SqlKeyStore` is internal: these tests run on the sources only (see CONTRIBUTING.md).
+const IS_DIST = process.env['LEYYO_TEST_MODE'] === 'dist';
 const TABLE = `protect_keys_t${String(process.pid)}`;
 const PREFIXES = ['SQL_POSTGRES', 'SQL_MYSQL', 'SQL_MSSQL', 'SQL_ORACLE'] as const;
 // The keys as the process got them, before a config load clears the passwords.
@@ -40,7 +41,7 @@ async function runServer(make: () => SqlBase): Promise<void> {
 }
 
 // A server each, so each has its own line in docs/real-runs.json.
-describe.skipIf(testTool.envOf('SQL_POSTGRES')['host'] === undefined)(
+describe.skipIf(IS_DIST || testTool.envOf('SQL_POSTGRES')['host'] === undefined)(
   'the SQL key store on PostgreSQL',
   () => {
     vitestKit.useRealRun({
@@ -58,7 +59,7 @@ describe.skipIf(testTool.envOf('SQL_POSTGRES')['host'] === undefined)(
   },
 );
 
-describe.skipIf(testTool.envOf('SQL_MYSQL')['host'] === undefined)(
+describe.skipIf(IS_DIST || testTool.envOf('SQL_MYSQL')['host'] === undefined)(
   'the SQL key store on MySQL',
   () => {
     vitestKit.useRealRun({
@@ -74,7 +75,7 @@ describe.skipIf(testTool.envOf('SQL_MYSQL')['host'] === undefined)(
   },
 );
 
-describe.skipIf(testTool.envOf('SQL_MSSQL')['host'] === undefined)(
+describe.skipIf(IS_DIST || testTool.envOf('SQL_MSSQL')['host'] === undefined)(
   'the SQL key store on SQL Server',
   () => {
     vitestKit.useRealRun({
@@ -96,7 +97,7 @@ describe.skipIf(testTool.envOf('SQL_MSSQL')['host'] === undefined)(
   },
 );
 
-describe.skipIf(testTool.envOf('SQL_ORACLE')['host'] === undefined)(
+describe.skipIf(IS_DIST || testTool.envOf('SQL_ORACLE')['host'] === undefined)(
   'the SQL key store on Oracle',
   () => {
     vitestKit.useRealRun({
@@ -126,6 +127,7 @@ async function cleanUp(): Promise<void> {
 
 /** Makes the table twice, inserts, refuses a taken id, changes and lists the keys. */
 async function runOn(db: SqlBase): Promise<void> {
+  const { SqlKeyStore } = await import('../src/sql-key-store.ts');
   await db.connect();
   const store = new SqlKeyStore('main', TABLE, () => db);
   assert.equal(await store.hasTable(), false);

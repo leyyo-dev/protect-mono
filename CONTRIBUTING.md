@@ -34,6 +34,14 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.protect`), made with 
 - `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
   (`import { strict as assert } from 'node:assert'`). Never Vitest's `expect`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+- `npm run test:dist` runs the tests on the built packages (after `npm run build`);
+  `LEYYO_TEST_MODE` is `dist` then, `source` otherwise (`vitest.shared.ts`). What a package exports
+  is imported by its name (`ProtectionKey` of `@leyyo/protect-entity`), never from `../src/...`. A
+  test of an internal module (`EntityKeyStore`, `SqlKeyStore`) is a test of the sources only: it is
+  skipped under `dist` (`test.skipIf(IS_DIST)` / `describe.skipIf(IS_DIST)`) and loads the module
+  with `await import(...)` in a `beforeAll` or in the test, never with a static import, which would
+  register the package's classes a second time beside the built copy (`FQN "…" is already used`)
+  (2026-12-23).
 - The key ring is tested on a memory key store (`dataProtection.attachMemory()`, or `MemoryKeyStore`
   of `@leyyo/protect/testing` attached as `main`) with a fake clock
   (`vi.useFakeTimers({ toFake: ['Date'] })`), the record store on the memory record store of
