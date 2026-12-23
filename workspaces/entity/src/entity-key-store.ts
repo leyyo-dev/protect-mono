@@ -52,21 +52,30 @@ export class EntityKeyStore implements ProtectionKeyStore {
   }
 
   /**
-   * Every stored key, read page by page in the order of their ids: pages by offset need a fixed
-   * order, or a store without a stable one could skip a key (its payloads would then fail as an
-   * unknown key) and `max + 1` of a new key could miss the highest id.
+   * Every stored key, read page by page in the order of their ids, each page after the last id of
+   * the page before (a keyset), never by offset. The ring itself only adds keys, each with the
+   * next id, so they join at the end of that order and an offset would pass none; but the store is
+   * the application's own database (protect-3), and a key record removed there while the ring
+   * loads would pull the later ones forward: an offset would then pass a key, whose payloads fail
+   * as an unknown key until the next load, and `max + 1` of a new key could miss the highest id.
    */
   async list(): Promise<readonly StoredProtectionKey[]> {
     const out: StoredProtectionKey[] = [];
-    for (let offset = 0; ; offset += PAGE) {
+    let after: number | undefined;
+    for (;;) {
       const page = await this._repo().list(
-        { orderBy: [{ name: 'id', direction: 'asc' }] },
-        { limit: PAGE, offset, isConsistent: true },
+        {
+          ...(after === undefined ? {} : { where: [{ name: 'id', op: 'gt', values: [after] }] }),
+          orderBy: [{ name: 'id', direction: 'asc' }],
+        },
+        { limit: PAGE, isConsistent: true },
       );
       out.push(...page.items.map((r) => this._toKey(r)));
-      if (page.items.length < PAGE) {
+      const last = page.items.at(-1);
+      if (last === undefined || page.items.length < PAGE) {
         return out;
       }
+      after = last.id;
     }
   }
 

@@ -291,6 +291,16 @@ a pod. The goal: a revoked key is never read as live again.
   fail for it: stopping the application would hand the writer of the store a switch.
 - What stays open: between a revocation and the deploy of its id (or of a new master key), a pod
   that starts after the record was put back reads the key as live (protect-t91).
+- **The entity key store lists by keyset** (2026-12-23, todo record-60 of leyyo/common-mono;
+  decided by proposal, by the session that works the todo, not by the user yet).
+  `EntityKeyStore.list` read its pages by offset in the order of the ids. The ring only adds
+  keys, each with the next id, so nothing it does moves a key between two pages; a key record
+  removed in the database while a ring loads does, and the offset then passes one key: its
+  payloads fail as an unknown key until the next load, and `max + 1` of a new key may miss the
+  highest id (the insert is refused, not doubled). Each page is read after the last id of the
+  page before now (`id > last`, a condition of the list, so the range of `@leyyo/entity` stays;
+  protect-t133). `SqlKeyStore.list` is one query and has no pages; the master key providers list
+  nothing.
 
 ## 8. Master keys in a key management service (2026-12-23, protect-1)
 

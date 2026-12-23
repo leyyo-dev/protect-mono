@@ -9,6 +9,7 @@ import { MemoryRecordStore } from '@leyyo/record/testing';
 import { dataProtection, keyRing, ProtectionHost } from '@leyyo/protect';
 import { EntityKeyStoreHost, ProtectEntity } from '@leyyo/protect-entity';
 import { EntityKeyStore } from '../src/entity-key-store.ts';
+import { ProtectionKey } from '../src/protection-key.ts';
 
 const MASTER = randomBytes(32).toString('base64');
 
@@ -84,6 +85,39 @@ describe('the entity key store', () => {
       (await store.list()).map((k) => k.id),
       ids,
     );
+  });
+
+  test('[protect-t133] lists every key that is left when a key of a page it read is removed before the next page', async () => {
+    const memory = MemoryRecordStore.create().attach();
+    await memory.connect();
+    const store = new EntityKeyStore({ store: 'main', collection: 'keys' });
+    const ids = Array.from({ length: 150 }, (_, index) => index + 1);
+    for (const id of ids) {
+      await store.insert({
+        id,
+        createdAt: '2026-11-18T00:00:00.000Z',
+        activatesAt: '2026-11-18T00:00:00.000Z',
+        expiresAt: '2027-02-16T00:00:00.000Z',
+        masterId: 'm',
+        wrapped: `w${String(id)}`,
+      });
+    }
+    const repo = repositories.find(ProtectionKey);
+    assert.ok(repo !== undefined);
+    const list = repo.list.bind(repo);
+    let reads = 0;
+    repo.list = async (request, window) => {
+      const page = await list(request, window);
+      if (++reads === 1) {
+        // Someone removes a key record of the first page in the database meanwhile.
+        await repo.remove(1);
+      }
+      return page;
+    };
+    const listed = (await store.list()).map((k) => k.id);
+    assert.equal(reads, 2);
+    // With an offset the second page would start one key late and pass key 101.
+    assert.deepEqual(listed.slice(1), ids.slice(1));
   });
 
   test('[protect-t43] the ring is loaded at bootstrap after the record stores opened', async () => {

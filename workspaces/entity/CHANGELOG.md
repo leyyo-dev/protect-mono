@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.14 (2026-12-23)
+
+loops over a set that changes page by keyset: reindex, updateMany, ACL moves, the mirror copy, the key list; page tokens are total across isolations (record-60)
+
 ## 2.0.13 (2026-12-14)
 
 Page the stored keys by id (protect-51); refuse texts with lone surrogates (protect-52)

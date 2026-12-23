@@ -70,6 +70,9 @@ ProtectEntity.create().configure({ store: 'main' }).attach(); // collection prot
   task, protect-t66), so the plan of a first deploy can be read before the deploy.
 - Two pods that make a key at once insert the same id; the unique id lets one in, the other loads
   it.
+- The ring is read page by page in the order of the ids, each page after the last id of the page
+  before, so a key record removed in the database while it loads moves no other key out of the
+  read (protect-t133).
 - `EntityKeyStoreHost` joins the lifecycle when the package is imported: at bootstrap it orders
   the record stores (`RecordStoreHost`) and the entity schema (`EntitySchemaHost`) before the key
   ring (`ProtectionHost`).
