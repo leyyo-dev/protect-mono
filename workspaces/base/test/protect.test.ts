@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, hub, logger, settings, tasks, testResets, type DeveloperError } from '@leyyo/core';
+import {
+  config,
+  hub,
+  logger,
+  settings,
+  tasks,
+  testResets,
+  type DeveloperError,
+  developerWarnings,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   dataProtection,
@@ -831,6 +840,74 @@ describe('settings and config', () => {
     dataProtection.attachMemory('main', { memory: { reason: 'a demo deploy' } });
     await keyRing.refresh();
     assert.equal(keyRing.keys.length, 1);
+  });
+
+  test('[protect-t139] an empty reason of the option never hides the variable: the memory key store runs and is logged once with the reason of the variable', async () => {
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          PROTECT_MASTER_KEYS: MASTER_A,
+          PROTECT_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    dataProtection.attachMemory('main', { memory: { reason: ' ' } });
+    await keyRing.refresh();
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 1);
+    assert.deepEqual(
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.protect.memory.exception')
+        .map((c) => c[2]?.['reason']),
+      ['a preview deploy'],
+    );
+  });
+
+  test('[protect-t140] the key store is checked where the ring first reads it, with no start: undecided before the config stage, then refused without a reason and logged once with one', () => {
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+      vi.unstubAllEnvs();
+    });
+    const logged = (): (Record<string, unknown> | undefined)[] =>
+      warned.mock.calls.filter((c) => c[0] === 'leyyo.protect.memory.exception').map((c) => c[2]);
+    config.$testReset();
+    const early = dataProtection.attachMemory();
+    // Before the config stage the variable cannot be read: nothing is decided yet.
+    assert.equal(dataProtection.get(), early);
+    config.load({ sources: [testTool.source({ PROTECT_MASTER_KEYS: MASTER_A })] });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal(
+        testTool.codeOf(() => dataProtection.get()),
+        'leyyo.protect.memory-refused',
+      );
+    }
+    dataProtection.$testReset();
+    assert.equal(
+      testTool.codeOf(() => dataProtection.get()),
+      'leyyo.protect.memory-refused',
+    );
+    assert.equal(dataProtection.isConfigured, false, 'a refused main is not kept');
+    assert.deepEqual(logged(), []);
+
+    const stated = dataProtection.attachMemory('main', { memory: { reason: 'one pod' } });
+    assert.equal(dataProtection.get(), stated);
+    assert.equal(dataProtection.get(), stated);
+    assert.deepEqual(
+      logged().map((i) => i?.['reason']),
+      ['one pod'],
+    );
+    assert.match(String(logged()[0]?.['hint']), /taken as given and cannot be checked/);
   });
 
   test('[protect-t63] key stores are kept by name: a taken, a bad or an unknown name is a developer error', () => {

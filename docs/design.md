@@ -38,7 +38,14 @@ store)` for a store of the application; the key ring reads `main`. Without one, 
 store (`MemoryKeyStore`, also offered by `@leyyo/protect/testing`): a developer warning in
 `development` and `test`, refused elsewhere unless a reason is given (`memory: { reason }`,
 `PROTECT_MEMORY_REASON`), since its keys are gone with the pod, and with them every payload
-protected with them. The record store is a package of its own (`prd.5.2`):
+protected with them. The check has no start of its own: it runs where the key ring first reads the
+store (`dataProtection.get()`, its one way to it), so a process without a lifecycle is checked too
+(looked at on 2026-12-23 for the gap the user closed in the other areas; none here). Each store is
+checked and logged once; a refused `main` made by the read is not kept. Since 2026-12-23 a read
+before the config stage is not decided yet (the variable cannot be read there) and the next read
+is, the line `leyyo.protect.memory.exception` carries a `hint`, and an empty option no longer hides
+the variable (before, `memory: { reason: '' }` was refused although `PROTECT_MEMORY_REASON` was
+set). The record store is a package of its own (`prd.5.2`):
 `@leyyo/protect` stays free of `@leyyo/entity`, so an application that keeps its keys elsewhere (a
 store of its own) loads no entity code.
 

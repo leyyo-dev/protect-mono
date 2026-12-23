@@ -145,7 +145,6 @@ class DataProtectionImpl implements DataProtection {
         }
         throw e;
       }
-      entry.isChecked = true;
     }
     return entry.store;
   }
@@ -197,7 +196,8 @@ class DataProtectionImpl implements DataProtection {
 
   /**
    * A warning in `development` and `test`; elsewhere a reason, since the keys of a memory store
-   * are gone with the pod and so is every payload protected with them.
+   * are gone with the pod and so is every payload protected with them. The entry is marked once
+   * it passed, so each store is checked, and logged, once.
    */
   private _checkMemory(name: string, entry: Entry): void {
     const environment = deployment.environment;
@@ -211,10 +211,19 @@ class DataProtectionImpl implements DataProtection {
           fix: `Attach a store: ProtectEntity.create('${name}').configure({ store: 'main' }).attach() of @leyyo/protect-entity.`,
         },
       );
+      entry.isChecked = true;
       return;
     }
-    const reason = entry.options.memory?.reason ?? config.get(ProtectMemoryConfig).reason;
-    if (reason === undefined || reason.trim() === '') {
+    if (!config.isLoaded) {
+      // A read before the config stage: the variable cannot be read yet, so the check waits for
+      // the next read of the store.
+      return;
+    }
+    // The option first, the variable second; an empty text of one never hides the other.
+    const reason = [entry.options.memory?.reason, config.get(ProtectMemoryConfig).reason].find(
+      (i) => typeof i === 'string' && i.trim() !== '',
+    );
+    if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.protect.memory-refused',
         `The key store ${name} would keep the keys of data protection in memory in ${environment}`,
@@ -229,8 +238,14 @@ class DataProtectionImpl implements DataProtection {
     developerWarnings.warn(
       'leyyo.protect.memory.exception',
       `The key store ${name} keeps the keys of data protection in memory in ${environment}`,
-      { name, environment, reason },
+      {
+        name,
+        environment,
+        reason,
+        hint: 'The reason is taken as given and cannot be checked. A memory key store loses its keys when the pod ends, so every payload protected with them can no longer be read, and every pod has keys of its own.',
+      },
     );
+    entry.isChecked = true;
   }
 }
 
