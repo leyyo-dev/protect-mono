@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 2.0.1 (2026-12-23)
 
 protect-vault: a deleted or unusable key is unavailable, not a tampered value; real-server tests on Vault (protect-115)

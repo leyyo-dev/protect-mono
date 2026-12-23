@@ -42,6 +42,11 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.protect`), made with 
   otherwise; the keys are in the README of leyyo/docker-compose's `test-containers`:
   `@leyyo/protect-sql` on `ly-postgres`, `ly-mysql`, `ly-mssql` and `ly-oracle` (`SQL_*`),
   `@leyyo/protect-vault` on `ly-vault` (`PROTECT_VAULT_URL`, `PROTECT_VAULT_TOKEN`).
+- A suite gated on a server's keys names what it runs against with `vitestKit.useRealRun(...)` of
+  `@leyyo/test` (the Vault suite does; the SQL key store runs all its servers in one test and
+  records nothing yet). A full run with the server keys and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`) records it in `docs/real-runs.json`; never record with a filter
+  (`-t`, one file), and never write a line by hand.
 - `@leyyo/http-fetch` is a dev dependency of `@leyyo/protect-vault`, for its tests on a real
   server only.
 

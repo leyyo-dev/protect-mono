@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-vault",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Vault Transit (HashiCorp Vault, OpenBao) as the master key provider of @leyyo/protect: the data keys of the key ring are wrapped and unwrapped by a transit key, bound by the associated data",
   "keywords": [
     "leyyo",

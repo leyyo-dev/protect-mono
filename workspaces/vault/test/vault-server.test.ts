@@ -16,6 +16,7 @@ import {
 } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { VaultMasterKeyProvider } from '@leyyo/protect-vault';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real Vault (or OpenBao) when PROTECT_VAULT_URL and PROTECT_VAULT_TOKEN are set
 // (keys of the tests only: the address of the server and a token that may make, rotate and delete
@@ -104,6 +105,11 @@ describe.skipIf(liveUrl === undefined || liveToken === undefined)(
   'VaultMasterKeyProvider on a real server',
   { timeout: 60_000 },
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/protect-vault',
+      target: 'HashiCorp Vault 2.2 (hashicorp/vault:2.2)',
+      kind: 'container',
+    });
     test('[protect-t116] a real transit key wraps and unwraps a data key; the binding is the associated data of the server', async () => {
       attach();
       const key = await keyOf('wrap');
