@@ -11,10 +11,13 @@ import { FQN } from '../namespace.ts';
  */
 @Config(FQN.of('ProtectConfig'), { prefix: 'PROTECT', onDemand: true })
 export class ProtectConfig {
-  /** The master keys, base64 of 32 bytes each, newest first. */
+  /**
+   * The master keys, base64 of 32 bytes each, newest first. Empty only when a master key provider
+   * wraps the data keys instead (`masterKeys.use`, a key management service).
+   */
   @Field('List<leyyo.core.PlainText>')
   @Secret()
-  masterKeys!: string[];
+  masterKeys: string[] = [];
   /**
    * `PROTECT_REVOKED_KEYS`: the ids of revoked keys, separated by `;` (`3;7`). A key listed here
    * is revoked whatever the key store says, so someone who may write the store cannot lift its

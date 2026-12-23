@@ -45,4 +45,14 @@ export class ProtectSettings {
    */
   @Field('leyyo.core.Integer')
   maxKeys = 1000;
+  /**
+   * How long the ring uses a data key that a remote master key provider (a key management
+   * service) unwrapped without asking it again, in milliseconds; one day. A load asks again after
+   * half of it, so a service that is down for a while goes unnoticed; a key not confirmed within
+   * the whole time is not used any more (`ProtectionKeyNotFoundError`), so an access withdrawn in
+   * the service holds on every pod within a day. At least twice `refreshMs`. The master keys of
+   * the configuration are local and are not cached.
+   */
+  @Field('leyyo.core.Integer')
+  unwrapCacheMs = 86_400_000;
 }

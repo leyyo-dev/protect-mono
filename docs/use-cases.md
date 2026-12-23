@@ -131,3 +131,63 @@ saw. A lifted revocation is logged, listed in `keyRing.tampered`, and its payloa
 
 **protect-u97** protect-t87, protect-t88, protect-t89, protect-t90, protect-t91, protect-t92,
 protect-t93, protect-t94, protect-t95, protect-t96
+
+## The master key stays in the cloud's key service (2026-12-23, protect-1)
+
+**Situation.** A payment company's auditor asks where the key lives that protects the session
+cookies and the encrypted card-holder fields, and who used it last month. Today it is an
+environment variable of every pod: everyone who can read the deployment's secrets has it, a heap
+dump has it, and nobody can say when it was used. The company already has AWS KMS, with its
+access rules and CloudTrail.
+
+**In NestJS.** Nothing built in. A team calls the KMS SDK by hand around its own `crypto` code:
+which context binds a wrapped key to its record, what happens to the cached key when KMS is down,
+and how a KMS rotation reaches the stored keys are decided once per project, usually not at all.
+
+**What Leyyo offers.** One line at startup,
+`masterKeys.use(new AwsMasterKeyProvider({ client: new KMSClient(), key: '<key ARN>' }))` of
+`@leyyo/protect-aws` (or `@leyyo/protect-gcp`, `@leyyo/protect-azure`, `@leyyo/protect-vault`):
+the data keys of the key ring are wrapped and unwrapped by the service, bound to their id, their
+times and their revocation. `PROTECT_MASTER_KEYS` stays until `keyRing.rewrap()` moved every key,
+then goes. Cookies, tokens, encrypted fields and the key table keep their format.
+
+**What it brings.**
+
+- The master key never enters a pod, and the service's own log answers the auditor.
+- A revocation still cannot be lifted by someone who writes the key table: the service
+  authenticates the binding (on Azure Key Vault, whose RSA wrap binds nothing, the wrapping is
+  signed by the vault key).
+- A rotation in the service needs one `keyRing.rewrap()`, or nothing on AWS.
+- The limit is stated: the four drivers were tested on fakes of their clients, not yet on the
+  services.
+
+**protect-u113** protect-t99, protect-t100, protect-t101, protect-t102, protect-t109, protect-t110,
+protect-t111, protect-t112
+
+## The key service is down, or its access is withdrawn (2026-12-23, protect-1)
+
+**Situation.** At a hospital group the cloud's key service is throttled for forty minutes during
+a regional incident; patients are logged in, and new pods start because of the load. A month
+later a contractor's cluster must lose its access at once: the security team disables its grant
+on the key and wants to know when that cluster stops reading patient data.
+
+**In NestJS.** Hand-made: either the unwrapped key is cached for the life of the process (the
+outage is survived, but a withdrawn access never takes effect), or every request calls the key
+service (the access follows at once, and every incident of the service is an outage of the
+application). Some fall back to a key from the environment, which is the key the KMS was bought
+to get rid of.
+
+**What Leyyo offers.** The key ring of `@leyyo/protect` keeps an unwrapped data key in memory
+only, asks the service again after half of `ProtectSettings.unwrapCacheMs` (a day) and stops
+using a key the service has not confirmed within the whole time. A call that fails is a
+`MasterKeyUnavailableError` (503) that names the provider and the key, never key material: a
+running pod goes on with what it holds, a new pod does not start, and no key is made or taken
+from elsewhere meanwhile. A key can still be revoked during the outage.
+
+**What it brings.**
+
+- An outage of the key service of hours is not seen by the users of running pods.
+- A withdrawn access holds everywhere within a day, a number the security team can set.
+- No silent fallback to a weaker key, and no second key ring born in an incident.
+
+**protect-u114** protect-t103, protect-t104, protect-t105, protect-t106, protect-t107, protect-t108

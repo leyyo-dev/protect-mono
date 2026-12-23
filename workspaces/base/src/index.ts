@@ -9,6 +9,10 @@ export {
   type DataProtection,
   type DataProtectionAttachOptions,
 } from './data-protection.ts';
+export {
+  MasterKeyUnavailableError,
+  type MasterKeyUse,
+} from './errors/master-key-unavailable.error.ts';
 export { ProtectedPayloadExpiredError } from './errors/protected-payload-expired.error.ts';
 export { ProtectedPayloadInvalidError } from './errors/protected-payload-invalid.error.ts';
 export { ProtectedTextMalformedError } from './errors/protected-text-malformed.error.ts';
@@ -31,4 +35,6 @@ export type {
   StoredProtectionKey,
 } from './key-store.ts';
 export { ProtectSettings } from './protect.settings.ts';
+export type { MasterKeyProvider, WrappedDataKey } from './master-key-provider.ts';
+export { masterKeys, type MasterKeys, type MasterKeysUseOptions } from './master-keys.ts';
 export type { ProtectOptions, Protector } from './protector.ts';

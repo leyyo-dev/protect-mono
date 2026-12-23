@@ -40,10 +40,13 @@ interface LeyyoTestFiles {
  */
 export function defineLeyyoConfig(files: LeyyoTestFiles): ReturnType<typeof defineConfig> {
   return defineConfig(({ mode }): ViteUserConfig => {
-    const conditions =
+    // Node loads the packages outside the repo, and Node never reads the `module` condition: with
+    // it a package that ships extensionless ESM under `module` (the AWS SDK) fails to load.
+    const conditions = (
       mode === 'dist'
         ? [...defaultServerConditions]
-        : ['@leyyo/protect-mono', ...defaultServerConditions];
+        : ['@leyyo/protect-mono', ...defaultServerConditions]
+    ).filter((c) => c !== 'module');
     return {
       oxc: false,
       plugins: [tc39Decorators],

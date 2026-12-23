@@ -27,6 +27,10 @@ leyyo/caller-mono and the `@Encrypted` fields of leyyo/entity-mono.
 | `@leyyo/protect`        | `workspaces/base`   | protectors, the key ring, the store contract, settings, master keys, the host |
 | `@leyyo/protect-entity` | `workspaces/entity` | `ProtectEntity`: the keys as records of `leyyo.protect.ProtectionKey`         |
 | `@leyyo/protect-sql`    | `workspaces/sql`    | `ProtectSql`: the keys as rows of one table on a connection of `@leyyo/sql`   |
+| `@leyyo/protect-aws`    | `workspaces/aws`    | `AwsMasterKeyProvider`: the master key in AWS KMS (section 8)                 |
+| `@leyyo/protect-gcp`    | `workspaces/gcp`    | `GoogleMasterKeyProvider`: the master key in Google Cloud KMS                 |
+| `@leyyo/protect-azure`  | `workspaces/azure`  | `AzureMasterKeyProvider`: the master key in Azure Key Vault                   |
+| `@leyyo/protect-vault`  | `workspaces/vault`  | `VaultMasterKeyProvider`: the master key in Vault Transit or OpenBao          |
 
 The key store is attached as every store of an area is (common-mono `docs/stores.md`):
 `ProtectEntity.create().configure({ store: 'main' }).attach()`, or `dataProtection.attach(name,
@@ -36,7 +40,7 @@ store (`MemoryKeyStore`, also offered by `@leyyo/protect/testing`): a developer 
 `PROTECT_MEMORY_REASON`), since its keys are gone with the pod, and with them every payload
 protected with them. The record store is a package of its own (`prd.5.2`):
 `@leyyo/protect` stays free of `@leyyo/entity`, so an application that keeps its keys elsewhere (a
-store of its own, later a KMS) loads no entity code.
+store of its own) loads no entity code.
 
 ## 3. Decisions
 
@@ -44,7 +48,7 @@ By the user, 2026-11-18:
 
 1. A monorepo of its own, `leyyo/protect-mono`.
 2. The data keys live in a store, encrypted at rest with a master key from the config
-   (`PROTECT_MASTER_KEYS`, a secret). KMS master keys come later (`todo.md`).
+   (`PROTECT_MASTER_KEYS`, a secret). KMS master keys came on 2026-12-23 (section 8).
 3. The first version covers the protector API, the cookies and CSRF tokens of leyyo/caller-mono
    and the encrypted fields of leyyo/entity-mono.
 
@@ -91,7 +95,7 @@ Taken while building it (2026-11-18):
 | Purposes in the info | `leyyo.protect.v1`, then every purpose as a 4-byte length and its UTF-8 bytes         |
 | Text form            | base64url without padding (RFC 4648 section 5), safe in cookies, URLs and headers     |
 | Signature            | HMAC-SHA256 (RFC 2104) under an HKDF-SHA256 key of the data key and the purposes      |
-| Master key           | 256 bits from `PROTECT_MASTER_KEYS`; wraps data keys with AES-256-GCM                 |
+| Master key           | 256 bits from `PROTECT_MASTER_KEYS`; wraps data keys with AES-256-GCM (or section 8)  |
 | Master key id        | 8 bytes of HKDF-SHA256 of the master key (`leyyo.protect.v1.master-id`), base64url    |
 | Wrapped key binding  | additional data `leyyo.protect.key.v1\|<id>\|<createdAt>\|<activatesAt>\|<expiresAt>` |
 
@@ -177,6 +181,7 @@ The defaults are those of ASP.NET (`ProtectSettings`):
 | `refreshMs`           | 1 hour  | every pod reloads the ring this often                          |
 | `unknownKeyRefreshMs` | 10 s    | the shortest wait between reloads asked for by an unknown key  |
 | `maxKeys`             | 1000    | the newest keys the ring holds (`prd.6`)                       |
+| `unwrapCacheMs`       | 1 day   | how long a key unwrapped by a remote provider is used (8)      |
 
 They must hold `refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`
 (`leyyo.protect.invalid-settings`), so every pod knows a key before it becomes the default.
@@ -238,7 +243,8 @@ Covered:
 
 Not covered:
 
-- A process that is broken into: it holds the master key and the data keys in memory.
+- A process that is broken into: it holds the master key and the data keys in memory. With a
+  key management service (section 8) it holds the data keys only, and the right to ask for more.
 - A store that someone may write, the record of a revoked key put back as it was before the
   revocation, read by a pod that started after it and has neither the id in
   `PROTECT_REVOKED_KEYS` nor a newer master key: see below.
@@ -286,17 +292,178 @@ a pod. The goal: a revoked key is never read as live again.
 - What stays open: between a revocation and the deploy of its id (or of a new master key), a pod
   that starts after the record was put back reads the key as live (protect-t91).
 
-## 8. Why not a KMS now (2026-11-18)
+## 8. Master keys in a key management service (2026-12-23, protect-1)
 
-A KMS (AWS KMS, Google Cloud KMS, Azure Key Vault, Vault Transit) keeps the master key outside the
-process and logs its use. It costs an account, a call per key unwrap and a network dependency at
-start, and differs per cloud. The master key from the config gives the same protection at rest for
-the store, and the wrapping already has its seam (the master key id), so a KMS driver adds a way to
-wrap and unwrap without changing payloads or stores. It is in `todo.md`.
+Until 2026-12-23 this section said why not: a KMS costs an account, a call per unwrap and a
+network dependency at start, and the master key of the config protects the store at rest as well.
+What a KMS adds is that the master key never enters the process and every use of it is logged by
+the service. The user asked for it on 2026-11-18 (AWS KMS, Google Cloud KMS, Azure Key Vault,
+Vault Transit, a driver package each, chosen per application); built on 2026-12-23. The decisions
+below were taken while building it, by Claude, unless a line says otherwise.
+
+### The contract
+
+One contract in the base, `MasterKeyProvider`; the key ring knows nothing else of a service.
+
+```ts
+interface WrappedDataKey {
+  masterId: string;
+  wrapped: string;
+} // what a store keeps
+interface MasterKeyProvider {
+  readonly name: string; // 'env', 'aws-kms', ...
+  readonly isRemote: boolean; // a network call: the ring caches what it unwrapped
+  owns(masterId: string): boolean;
+  wrap(key: Uint8Array, binding: string, stayWith?: string): Promise<WrappedDataKey>;
+  unwrap(wrapped: WrappedDataKey, binding: string): Promise<Buffer | undefined>;
+}
+```
+
+- **The stored keys keep their format** (the user, 2026-11-18): `masterId` is
+  `<provider name>:<key of the service, with the version that wrapped>`, `wrapped` is the text the
+  provider made, at most 255 and 2000 characters (the columns of `@leyyo/protect-sql`). Payloads,
+  signatures and blind indexes do not change at all.
+- **The binding is given to the provider, and the provider must authenticate it.** It is the
+  string of section 7 (`leyyo.protect.key.v1|id|createdAt|activatesAt|expiresAt`, `|revoked` at
+  its end for a revoked key), unchanged. The ring still tries the two bindings and the one that
+  opens says whether the key is revoked, so the revocation sealed in the wrapping (protect-3)
+  holds with every provider. A provider must also make sure that only the service's key makes a
+  wrapping: with the master keys of the config both follow from AES-GCM; with a service they are
+  two demands (see Azure below).
+- **`unwrap` answers `undefined` only for "this wrapping does not open with this binding and this
+  key"**, as the service says it. Everything else throws. The two must not be mixed up in either
+  direction: an outage read as "does not open" would drop keys from the ring, and a changed record
+  that throws would let a writer of the store stop every pod (section 7 gives them no such
+  switch). Where a service does not tell the two apart cleanly, the driver says which answers it
+  reads as which (below).
+- **The master keys of the config are the default provider** (`env`, `EnvMasterKeyProvider`): what
+  the key ring did itself before. Nothing changes for an application without a service; its master
+  ids stay the 8 bytes of HKDF. `PROTECT_MASTER_KEYS` may be empty once another provider wraps;
+  `leyyo.protect.no-master-key` is thrown only while `env` is the one that wraps.
+- **One provider wraps** (`masterKeys.use(provider)`, once; a second is
+  `leyyo.protect.master-keys-set`). Every provider unwraps what it owns: the wrapping one, the
+  ones added with `{ isUnwrapOnly: true }`, and `env` last. So moving from the config to a
+  service, or from one service to another, is the master key rotation of section 6: set the new
+  one, `keyRing.rewrap()`, remove the old one.
+- **A revocation stays with its wrapping key** (`stayWith`): `revoke` seals with the key that
+  wrapped, as before; only `rewrap` moves a key. A service that cannot wrap with an older version
+  (Cloud KMS) answers with the newest version of the same key.
+
+### Rotation
+
+A service rotates its key by adding a version. The version that wrapped is in the master id of
+the stored key, and the provider unwraps with it for as long as the service keeps it. New keys of
+the ring are wrapped by the newest version. `keyRing.rewrap()` asks the wrapping provider to wrap
+every key again and writes the ones whose master id changed (and the revoked ones not sealed yet),
+so after it the old version can be disabled. It costs one wrap per key of the ring per call, also
+when nothing moves: the provider is the only one who knows which version is the newest.
+
+| Service          | Master id                                 | After a rotation in the service                             |
+| ---------------- | ----------------------------------------- | ----------------------------------------------------------- |
+| AWS KMS          | `aws-kms:<key ARN>`                       | nothing: KMS keeps every version behind the ARN             |
+| Google Cloud KMS | `gcp-kms:<name of the key version>`       | `rewrap` moves to the primary version                       |
+| Azure Key Vault  | `azure-key-vault:<id of the key version>` | `rewrap` moves to the newest version                        |
+| Vault Transit    | `vault-transit:<mount>/<key>:v<version>`  | `rewrap` moves; then `min_decryption_version` may be raised |
+
+### Unwrapped keys in memory, for a bounded time
+
+- A data key is unwrapped into the memory of the pod and nowhere else: no file, no cache server,
+  no log. That was so before; with a service the question is how long a pod may go on without
+  asking it again.
+- `ProtectSettings.unwrapCacheMs`, one day by default, only for a remote provider. A load (every
+  `refreshMs`, an hour) asks the service again for a key once **half** of the time has passed
+  since it last answered, or when the stored record changed (another `masterId`, `wrapped` or
+  times); otherwise it reuses what it holds. A key the service has not unwrapped again within the
+  **whole** time is not used any more: `find`, `current` and `readable` leave it out, its payloads
+  fail with `ProtectionKeyNotFoundError`, and an error is logged at most once an hour. So an
+  access withdrawn in the service (a disabled key, a removed grant) holds on every pod within a
+  day, and an outage shorter than half a day is not noticed by the users.
+- `2 * refreshMs <= unwrapCacheMs` (`leyyo.protect.invalid-settings`): at least one load falls
+  into the second half.
+- Calls: one per key at the start of a pod (two for a key whose record says the other thing than
+  its wrapping), then one per key per half day. A key this pod wrapped itself is not unwrapped.
+- A shorter time was weighed: it follows a withdrawn access sooner, but turns every outage of the
+  service of that length into failed logins. The data key cache of the AWS Encryption SDK makes
+  its user set a maximum age in the same way; here it has a default of one day and is a setting.
+- Node cannot wipe memory for sure: a data key that is no longer held is left to the garbage
+  collector, as the master keys of the config always were.
+
+### When the service cannot be used
+
+- Unreachable, a timeout, throttled, access denied, the key disabled or gone: the provider throws
+  `MasterKeyUnavailableError`, a `ServiceUnavailableError` of `@leyyo/core` (503), the org's error
+  for an unavailable dependency. One class for all of them: the ring does the same for each, and
+  `reason` tells them apart for the operator.
+- A load that meets it fails as a whole and the ring keeps what it held (as with a store that is
+  down), for at most `unwrapCacheMs`. A starting application does not start.
+- **Never another key.** The ring does not try `PROTECT_MASTER_KEYS` or another provider for a key
+  that a service owns, and it makes no key: a key made under another master while the service is
+  away would fork the ring, the reason of `master-key-mismatch` and protect-58.
+- `revoke` while the service is down still writes `revokedAt`, which revokes on its own, and logs
+  that the revocation is not sealed; `rewrap` seals it later. A leaked key is never left live
+  because a service is down. The key that replaces a revoked default cannot be made then, and the
+  call fails with the error after the revocation is written.
+- A `DeveloperError` of a driver (an HTTP client that is not attached) stays what it is.
+
+### No key material in logs or errors
+
+`MasterKeyUnavailableError` carries the provider, the master id, the operation, and of what the
+service threw only its name and a status (`reason`, `serviceStatus`). The error of the service is
+**not** attached as a cause: a request to wrap carries the data key, and an SDK or an HTTP client
+may keep the request on its error. Master ids are names of keys in a service (an ARN, a resource
+name), not secrets. The binding holds the id and the times of a key; it appears in the audit log
+of the service (CloudTrail writes the encryption context in clear).
+
+### The drivers
+
+Each takes the client of the application, with its credentials, as the secret stores of
+leyyo/app-mono do (`config-aws`, `config-gcp`, `config-azure`, `config-vault`); the SDK is a
+dependency of the driver only.
+
+- **AWS KMS** (`@aws-sdk/client-kms`, `Encrypt` / `Decrypt` of a symmetric key). The binding is
+  the encryption context `{ 'leyyo.protect.binding': binding }`, which KMS authenticates. The key
+  is given by its ARN; an alias is refused, and `Decrypt` always names its key, so the ciphertext
+  cannot choose another one. "Does not open": `InvalidCiphertextException`,
+  `IncorrectKeyException`.
+- **Google Cloud KMS** (`@google-cloud/kms`, `encrypt` / `decrypt`). The binding is the
+  `additionalAuthenticatedData`. `encrypt` names the version it used; `decrypt` takes the key and
+  finds the version itself. "Does not open": gRPC `INVALID_ARGUMENT`, which the service also
+  answers for a malformed request; read as "does not open", a wrong setup ends in
+  `master-key-mismatch` and never in a new key.
+- **Vault Transit, OpenBao** (HTTP through a named client of `@leyyo/http`). The binding is the
+  `associated_data` of the AEAD. An old server ignores the field without a word and would bind
+  nothing, so the first wrap of a process opens what it made with another binding and refuses to
+  go on when that works (`leyyo.protect.vault.binding-ignored`). "Does not open": a 400 of
+  `decrypt`, and a ciphertext whose version is not the one of the master id, which is not sent.
+- **Azure Key Vault** (`@azure/keyvault-keys`, an RSA key). The one service without additional
+  data: `wrapKey` (RSA-OAEP-256) binds nothing, and the public key wraps, so a wrapping made with
+  it alone would let a writer of the store put in a key of their own, which the master keys of the
+  config never allowed. The binding is built on top: a random 256-bit key wraps the data key with
+  AES-256-GCM and the binding as additional data, Key Vault wraps that key, and Key Vault signs
+  (`PS256`) a hash of the key version, the binding and both wrappings. An unwrap verifies first.
+  The private key is needed for the signature, so the two demands of the contract hold. The same
+  RSA key wraps and signs; NIST SP 800-57 prefers a key per use, which here would be two keys to
+  rotate together for one master id. Not built: the AES keys of Managed HSM, whose `A256GCM` takes
+  additional data and would need none of this; nothing here could check their API.
+
+### What was verified, and what was not (2026-12-23)
+
+Every driver was tested on a fake of its client that encrypts for real, never on its service:
+
+- The leyyo test containers (leyyo/docker-compose) have no Vault or OpenBao.
+- Their LocalStack runs SNS and SQS only (`SERVICES: sns,sqs`), so not KMS.
+- There is no emulator of Cloud KMS or of the keys of Key Vault, and no account of any of the
+  four (the `acc` level of the to-do list).
+
+The fakes hold what the drivers assume of each service (the fields, the error names and codes
+above), so they prove the contract, the binding and the key ring on top, not the services. The
+four packages are `experimental`, and each README says so.
 
 ## 9. Extension points (`prd.2`)
 
-- `ProtectionKeyStore`: any store of the keys (a class of the application, a KMS-backed store).
+- `ProtectionKeyStore`: any store of the keys (a class of the application).
+- `MasterKeyProvider`: where the master keys live (`masterKeys.use`): the four services of
+  section 8, or a class of the application for another one (an HSM, a secrets operator).
 - `keyRing.onChange(listener)`: tell other pods, count keys, alert on a revocation.
 - `ProtectSettings`: the rotation times, changeable in the settings files.
 - `dataProtection.forPurpose`: every package and application chooses its own purposes.

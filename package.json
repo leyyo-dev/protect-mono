@@ -24,7 +24,11 @@
   "workspaces": [
     "workspaces/base",
     "workspaces/entity",
-    "workspaces/sql"
+    "workspaces/sql",
+    "workspaces/aws",
+    "workspaces/azure",
+    "workspaces/gcp",
+    "workspaces/vault"
   ],
   "engines": {
     "node": ">=24"

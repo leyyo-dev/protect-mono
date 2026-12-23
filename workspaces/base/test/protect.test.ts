@@ -729,11 +729,10 @@ describe('settings and config', () => {
 
   test('[protect-t33] missing or wrong master keys are developer errors, without their values', async () => {
     dataProtection.attachMemory();
-    // Unset: the config load refuses it, like every required key.
+    // Unset, and no master key provider that wraps instead.
     config.$testReset();
     config.load({ sources: [testTool.source({})] });
-    const unset = await testTool.rejectionOf(keyRing.refresh());
-    assert.equal((unset as Error).name, 'ConfigLoadError');
+    assert.equal(await testTool.rejectionCodeOf(keyRing.refresh()), 'leyyo.protect.no-master-key');
     useMasters(MASTER_A, randomBytes(16).toString('base64'));
     const error = (await testTool.rejectionOf(keyRing.refresh())) as DeveloperError;
     assert.equal(error.code, 'leyyo.protect.invalid-master-key');

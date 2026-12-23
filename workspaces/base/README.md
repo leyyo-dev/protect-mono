@@ -136,7 +136,7 @@ token's bytes all the same.
 None has an HTTP status: the caller decides what a failure means (a cookie that fails is absent).
 Developer errors: `leyyo.protect.not-ready` (before the ring is loaded), `no-source` (no key
 store attached under the name), `unknown`, `invalid-name`, `name-taken`, `memory-refused`,
-`no-master-key`, `invalid-master-key`, `master-key-mismatch`, `invalid-settings`,
+`no-master-key`, `invalid-master-key`, `master-key-mismatch`, `master-keys-set`, `invalid-settings`,
 `invalid-purpose`, `invalid-expiry`, `unknown-key`, `key-taken`.
 
 ## The key ring
@@ -170,8 +170,9 @@ fails is logged and the other pods fall back to their refresh. Twice is
 
 `ProtectSettings` (`leyyo.protect.ProtectSettings` in the settings files): `keyLifetimeMs` (90
 days), `renewBeforeMs` (2 days), `activationDelayMs` (2 days), `refreshMs` (1 hour),
-`unknownKeyRefreshMs` (10 s), `maxKeys` (1000); they must hold
-`refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs`. When no new key could be made,
+`unknownKeyRefreshMs` (10 s), `maxKeys` (1000), `unwrapCacheMs` (1 day, only with a key management
+service); they must hold `refreshMs < activationDelayMs <= renewBeforeMs < keyLifetimeMs` and
+`2 * refreshMs <= unwrapCacheMs`. When no new key could be made,
 the latest key protects past its expiry for `renewBeforeMs` more, then nothing protects
 (`ProtectionKeyNotFoundError`) until a key is made; its payloads still open (protect-t70).
 
@@ -181,6 +182,51 @@ another environment, or the old one removed before `rewrap`), the load fails wit
 keys. Only an empty store gets a first key made on its own. When only some keys do not unwrap and
 one of them is still live (a pod with a stale master list during a rotation), the ring makes no
 key of its own and logs an error at each refresh until the masters are corrected (protect-t69).
+
+### Master keys in a key management service
+
+Instead of `PROTECT_MASTER_KEYS`, a key management service wraps and unwraps the data keys: the
+master key stays outside the process, and the service logs every use of it. One provider per
+application, set once at startup:
+
+```ts
+masterKeys.use(new AwsMasterKeyProvider({ client: new KMSClient(), key: 'arn:aws:kms:...' }));
+```
+
+| Package                | Service                      | The binding of a key is                       |
+| ---------------------- | ---------------------------- | --------------------------------------------- |
+| `@leyyo/protect-aws`   | AWS KMS                      | the encryption context                        |
+| `@leyyo/protect-gcp`   | Google Cloud KMS             | the additional authenticated data             |
+| `@leyyo/protect-azure` | Azure Key Vault (an RSA key) | signed by the key, since `wrapKey` binds none |
+| `@leyyo/protect-vault` | Vault Transit, OpenBao       | the `associated_data`                         |
+
+- The stored keys keep their format: `masterId` names the provider and the key of the service
+  that wrapped, with its version where the service has versions, and `wrapped` is what the service
+  answered. The revocation sealed in the wrapping (below) holds as with the master keys of the
+  configuration: the provider is given the same binding, with `|revoked` for a revoked key
+  (protect-t102).
+- **Moving in**: set the provider and keep `PROTECT_MASTER_KEYS`; old keys still unwrap with it,
+  new keys go to the service. `await keyRing.rewrap()` once moves every key; then the variable
+  goes (protect-t100). `masterKeys.use(old, { isUnwrapOnly: true })` does the same between two
+  services (protect-t107).
+- **Rotation in the service**: a stored key names the version that wrapped it and still unwraps
+  with it; new keys take the newest version, and `keyRing.rewrap()` moves the rest (protect-t101).
+- **In memory only, for a bounded time**: an unwrapped data key lives in the memory of the pod and
+  nowhere else. A load
+  asks the service again once half of `ProtectSettings.unwrapCacheMs` (a day) has passed, or when
+  the stored record changed (protect-t103); a key the service has not unwrapped again within the
+  whole time is not used any more (`ProtectionKeyNotFoundError`, an error log), so an access
+  withdrawn in the service holds on every pod within a day (protect-t105).
+- **When the service cannot be used** (unreachable, throttled, access denied, key disabled), the
+  load fails with `MasterKeyUnavailableError` (503): a starting application does not start, a
+  running ring keeps its keys for the time above. It never falls back to `PROTECT_MASTER_KEYS` or
+  another key and makes no key meanwhile (protect-t104). A key revoked meanwhile is revoked by its
+  `revokedAt` alone and logged as not sealed; `keyRing.rewrap()` seals it later (protect-t106).
+- **No key material** in logs, errors or ids: the error names the provider, the key of the
+  service, the operation and what the service said (`reason`, `serviceStatus`); the error of the
+  service is not attached, since a request to wrap carries the data key (protect-t108).
+- A provider of your own implements `MasterKeyProvider` (`name`, `isRemote`, `owns`, `wrap`,
+  `unwrap`); what it must keep is written on the interface.
 
 ### Revocations
 

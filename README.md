@@ -43,6 +43,14 @@ The design is in [`docs/design.md`](docs/design.md), the later work in
 | base      | `workspaces/base`   | `@leyyo/protect`        | protectors, the key ring and its rotation, the host (`x-be-component`) |
 | entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
 | sql       | `workspaces/sql`    | `@leyyo/protect-sql`    | the key store on a connection of `@leyyo/sql` (`x-be-component`)       |
+| aws       | `workspaces/aws`    | `@leyyo/protect-aws`    | the master keys in AWS KMS (`x-be-component`)                          |
+| azure     | `workspaces/azure`  | `@leyyo/protect-azure`  | the master keys in Azure Key Vault (`x-be-component`)                  |
+| gcp       | `workspaces/gcp`    | `@leyyo/protect-gcp`    | the master keys in Google Cloud KMS (`x-be-component`)                 |
+| vault     | `workspaces/vault`  | `@leyyo/protect-vault`  | the master keys in Vault Transit or OpenBao (`x-be-component`)         |
+
+The master keys come from the secrets (`PROTECT_MASTER_KEYS`) or live in a key management service
+(`masterKeys.use(new AwsMasterKeyProvider({ client, key }))`): the four drivers are verified on
+fakes of their clients only, and `experimental` until each ran against its service.
 
 ```ts
 ProtectEntity.create().configure({ store: 'main' }).attach(); // PROTECT_MASTER_KEYS from the secrets
