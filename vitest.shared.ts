@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { transform } from 'esbuild';
-import { defaultServerConditions, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { vitestConditions } from '@leyyo/test/vitest';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 
 // Vite 8's Oxc transformer only transforms legacy (experimentalDecorators) decorators; it leaves
@@ -40,13 +41,9 @@ interface LeyyoTestFiles {
  */
 export function defineLeyyoConfig(files: LeyyoTestFiles): ReturnType<typeof defineConfig> {
   return defineConfig(({ mode }): ViteUserConfig => {
-    // Node loads the packages outside the repo, and Node never reads the `module` condition: with
-    // it a package that ships extensionless ESM under `module` (the AWS SDK) fails to load.
-    const conditions = (
-      mode === 'dist'
-        ? [...defaultServerConditions]
-        : ['@leyyo/protect-mono', ...defaultServerConditions]
-    ).filter((c) => c !== 'module');
+    // Vite's server conditions without `module`, with Node's `module-sync`, the repository's source
+    // first (@leyyo/test).
+    const conditions = vitestConditions.of(mode, '@leyyo/protect-mono');
     return {
       oxc: false,
       plugins: [tc39Decorators],
