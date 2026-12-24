@@ -108,8 +108,23 @@ attached after the start could not be prepared`) and never thrown into the calle
   SQL connection attached late is the one `SqlHost` opened. The memory check and the load of the
   ring are `@leyyo/protect`'s and unchanged: without a `main` the first load of the ring
   (`ProtectionHost.load`) makes a memory one, so a `main` attached after that hook is refused as
-  before (`leyyo.protect.name-taken`). `@leyyo/protect-entity` was not looked at here
-  (entity-mono's schema host is another item) (protect-t141 to protect-t143).
+  before (`leyyo.protect.name-taken`) (protect-t141 to protect-t143).
+- **An entity key store attached after `EntityKeyStoreHost.order`** (record-39, 2026-12-24; decided
+  by proposal (2026-12-24)). The hook only ordered the bootstrap, so `ProtectEntity...attach()`
+  inside a bootstrap hook that runs after it left `protection_keys` unmade while the ring loaded:
+  the late pass of `EntitySchemaHost` comes at `ready`, after `ProtectionHost.load`, and an
+  `@leyyo/entity` before 2.0.135 has none. Attached while the application runs, it never got its
+  collection. Now the host watches the attaches like `SqlKeyStoreHost` and takes the step of
+  `EntitySchemaHost` for the record store of the key store: `entitySchema.apply({ stores,
+onlyNew })` where the start makes the schema, `entitySchema.applyEarly()` in a schema task
+  (which reads the arguments of the task itself: `--dry-run`, `--step`, `--store`), nothing in
+  `staging` and `production`. `list`, `insert` and `update` wait for it. `prepareLate` (`ready`,
+  before the pass of `EntitySchemaHost`, and `verify`) stops the start on its error; later the
+  error is logged (`an entity key store attached after the start could not be prepared`), never
+  thrown into the caller of `attach()`. No check of a missing collection where the start makes no
+  schema: a key store attached early has none either, and the read of the ring names the record
+  store. A record store still missing one turn after the attach is left to the late pass of
+  `EntitySchemaHost` (protect-t144, protect-t145).
 
 ## 4. Cryptography
 

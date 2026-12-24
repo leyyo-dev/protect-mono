@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-24)
+
+protect-entity: a key store attached after the bootstrap is prepared before its first use (record-39)
+
 ## 2.0.15 (2026-12-23)
 
 tests: the suite passes against the built packages (test:dist); internals read from the source only

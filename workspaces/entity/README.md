@@ -76,4 +76,9 @@ ProtectEntity.create().configure({ store: 'main' }).attach(); // collection prot
 - `EntityKeyStoreHost` joins the lifecycle when the package is imported: at bootstrap it orders
   the record stores (`RecordStoreHost`) and the entity schema (`EntitySchemaHost`) before the key
   ring (`ProtectionHost`).
+- A key store attached after that hook (inside a bootstrap hook that runs after it, or while the
+  application runs) gets its collection as it is attached, where the start or the task makes the
+  schema, and its reads and writes wait for it. Inside the start a failure stops the start; while
+  the application runs it is logged as an error and `attach()` does not throw (protect-t144,
+  protect-t145).
 - The record keeps the key's creation time in `madeAt`; `createdAt` is the repository's own.

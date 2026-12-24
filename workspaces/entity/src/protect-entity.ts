@@ -1,6 +1,10 @@
 import { DeveloperError } from '@leyyo/core';
 import { dataProtection, type ProtectionKeyStore } from '@leyyo/protect';
-import { EntityKeyStore, type EntityKeyStoreOptions } from './entity-key-store.ts';
+import {
+  EntityKeyStore,
+  entityKeyStoreWatch,
+  type EntityKeyStoreOptions,
+} from './entity-key-store.ts';
 
 /** Where data protection keeps its keys on a record store of `@leyyo/entity`. */
 export interface ProtectEntityOptions extends EntityKeyStoreOptions {
@@ -60,6 +64,9 @@ export class ProtectEntity {
         },
       );
     }
-    return dataProtection.attach(this._name, new EntityKeyStore(options));
+    const store = new EntityKeyStore(options);
+    const attached = dataProtection.attach(this._name, store);
+    entityKeyStoreWatch.added(store);
+    return attached;
   }
 }
