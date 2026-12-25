@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-25)
+
+protect: a KMS that does not answer is given up after 30 seconds
+
 ## 2.0.32 (2026-12-23)
 
 the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 (2026-12-25)
+
+protect: a KMS that does not answer is given up after 30 seconds
+
 ## 2.0.1 (2026-12-23)
 
 protect-vault: a deleted or unusable key is unavailable, not a tampered value; real-server tests on Vault (protect-115)

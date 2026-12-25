@@ -242,7 +242,9 @@ day 178    key 3 made, active from day 180; and so on
   more than `renewBeforeMs` (the refreshes kept failing) no key protects
   (`ProtectionKeyNotFoundError`, an error logged at most once an hour; protect-50, 2026-12-14), so
   new payloads never go under a key past its lifetime for good. Its payloads still open.
-- A ring with no usable key (empty, every key expired or revoked) gets a key active at once.
+- A ring with no key that protects now (empty, every key revoked or past its grace) gets a key
+  active at once, also while the next one waits for its activation (protect-t146, protect-t147;
+  2026-12-25).
 - `keyRing.revoke(id)` wraps the data key again with the binding of a revoked key, in the write
   that sets `revokedAt` (section 7, "A store that someone may write").
 - `keyRing.revoke(id)`: its payloads fail with `ProtectionKeyRevokedError`; when it was the default,

@@ -358,6 +358,30 @@ describe('the key ring', () => {
     assert.equal(await testTool.rejectionCodeOf(keyRing.revoke(9)), 'leyyo.protect.unknown-key');
   });
 
+  test('[protect-t146] revoking the default while the next key waits for its activation makes a key at once', async () => {
+    await ready();
+    const p = dataProtection.forPurpose('t');
+    vi.setSystemTime(START + 88.5 * DAY);
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 2);
+    assert.equal(defaultId(), 1);
+    await keyRing.revoke(1, 'leaked');
+    assert.equal(defaultId(), 3);
+    assert.equal(p.unprotect(p.protect('x')), 'x');
+    // Once only: the next refresh finds a key that protects.
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 3);
+  });
+
+  test('[protect-t147] an expired key in its grace covers the wait of the next one: no third key is made', async () => {
+    await ready();
+    await keyRing.create({ activatesAt: new Date(START + 92 * DAY) });
+    vi.setSystemTime(START + 91 * DAY);
+    await keyRing.refresh();
+    assert.equal(keyRing.keys.length, 2);
+    assert.equal(defaultId(), 1);
+  });
+
   test('[protect-t27] master key rotation: the old master unwraps, the new one wraps, rewrap moves every key', async () => {
     const store = await ready();
     const p = dataProtection.forPurpose('t');
@@ -529,7 +553,9 @@ describe('the key ring', () => {
       [
         [1, 'leaked in a log'],
         [2, undefined],
+        // Made at once by the revocation: key 2 waits for its activation.
         [3, undefined],
+        [4, undefined],
       ],
     );
   });

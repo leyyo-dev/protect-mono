@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import {
@@ -384,6 +384,28 @@ describe('master key providers', () => {
     await restart(kms, store);
     await keyRing.refresh();
     assert.deepEqual(keyRing.tampered, [1]);
+  });
+
+  test('[protect-t148] a provider that never answers fails the load after 30 seconds, and the next load works', async () => {
+    const kms = new FakeKms();
+    const { store } = await ready(kms);
+    await restart(kms, store);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.spyOn(kms, 'unwrap').mockReturnValueOnce(new Promise(() => undefined));
+    const failed = assert.rejects(keyRing.refresh(), (e: unknown) => {
+      assert.ok(e instanceof MasterKeyUnavailableError);
+      assert.equal(e.params['reason'], 'timeout');
+      return true;
+    });
+    // A call that waits for the first one is not held longer.
+    const waiting = keyRing.refresh();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await failed;
+    await waiting;
+    assert.equal(keyRing.keys.length, 1);
   });
 
   test('[protect-t107] one provider wraps; an unwrap-only one still unwraps; a record no provider owns, or an answer that is no key, is left out', async () => {

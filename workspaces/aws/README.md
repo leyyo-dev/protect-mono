@@ -64,6 +64,10 @@ masterKeys.use(
 Once, at startup, before `lifecycle.start()`. The role of the application needs `kms:Encrypt` and
 `kms:Decrypt` on the key.
 
+- **A KMS that does not answer.** `KMSClient` sets no time limit of its own. The key ring gives up on
+  a call after 30 seconds (`MasterKeyUnavailableError`, `reason: 'timeout'`; the same for every
+  provider, protect-t148) and asks again at its next refresh; give the client a shorter limit with
+  `requestHandler: { connectionTimeout: 3000, requestTimeout: 5000 }`.
 - **The key is named by its ARN.** An alias or a bare key id is refused
   (`leyyo.protect.aws.invalid-key`): an alias can be pointed at another key, and every `Decrypt`
   names its key, so a wrapping is never opened by another key than the stored key says

@@ -1,4 +1,4 @@
-import { config, DeveloperError, hub, logger, settings, testResets } from '@leyyo/core';
+import { config, DeveloperError, hub, logger, settings, testResets, timeLimits } from '@leyyo/core';
 import { ProtectConfig } from './config/protect.config.ts';
 import { protectCrypto } from './crypto.ts';
 import { envMasterKeyProvider } from './env-master-key-provider.ts';
@@ -10,6 +10,12 @@ import { ProtectSettings } from './protect.settings.ts';
 
 /** How often the error of a key expired past its grace is logged. */
 const EXPIRED_LOG_MS = 3_600_000;
+/**
+ * How long a master key provider may take for one call (30 seconds). The client of a cloud SDK sets
+ * no limit of its own.
+ */
+const PROVIDER_TIMEOUT_MS = 30_000;
+
 const log = logger.named('leyyo.protect.KeyRing');
 
 /** The tries of a refresh to make a key when other pods make theirs at the same time. */
@@ -170,6 +176,8 @@ class KeyRingImpl implements KeyRing {
   private _source: (() => ProtectionKeyStore) | undefined;
   private _keys = new Map<number, RingKey>();
   private _isLoaded = false;
+  /** Counts the resets, so a load that began before one leaves the ring empty. */
+  private _era = 0;
   private _loading: Promise<void> | undefined;
   private _signature = EMPTY_SIGNATURE;
   private _listeners: KeyRingListener[] = [];
@@ -319,7 +327,11 @@ class KeyRingImpl implements KeyRing {
     for (const key of [...this._keys.values()]) {
       // The provider says which of its keys (and which version) wraps now; a key that is already
       // under it is left as it is.
-      const again = await provider.wrap(key.material, this._binding(key.info, key.isRevoked));
+      const again = await this._within(
+        provider,
+        'wrap',
+        provider.wrap(key.material, this._binding(key.info, key.isRevoked)),
+      );
       if (again.masterId !== key.info.masterId || (key.isRevoked && !key.isSealed)) {
         await this._storeOf().update(key.info.id, again);
         this._remember(provider, key.info, again, key.material, key.isRevoked);
@@ -439,6 +451,7 @@ class KeyRingImpl implements KeyRing {
   }
 
   $testReset(): void {
+    this._era++;
     this._keys = new Map();
     this._isLoaded = false;
     this._loading = undefined;
@@ -458,6 +471,7 @@ class KeyRingImpl implements KeyRing {
   }
 
   private async _load(): Promise<void> {
+    const era = this._era;
     const store = this._storeOf();
     const limits = this._settings();
     // The master keys of the configuration are checked at every load; one is needed only while
@@ -498,6 +512,10 @@ class KeyRingImpl implements KeyRing {
           fix: 'Set PROTECT_MASTER_KEYS (or the keys of the provider) to the master keys of this environment; when rotating, keep the old master at the end until keyRing.rewrap() has run.',
         },
       );
+    }
+    if (era !== this._era) {
+      // Forgotten meanwhile: a load of before the reset brings nothing back.
+      return;
     }
     this._keys = keys;
     for (const id of [...this._unwrapped.keys()]) {
@@ -601,13 +619,38 @@ class KeyRingImpl implements KeyRing {
     }
     const wrapped = { masterId: stored.masterId, wrapped: stored.wrapped };
     for (const isSealed of stored.revokedAt === undefined ? [false, true] : [true, false]) {
-      const material = await provider.unwrap(wrapped, this._binding(info, isSealed));
+      const material = await this._within(
+        provider,
+        'unwrap',
+        provider.unwrap(wrapped, this._binding(info, isSealed)),
+      );
       if (material?.length === KEY_BYTES) {
         return this._remember(provider, info, wrapped, material, isSealed);
       }
     }
     this._unwrapped.delete(stored.id);
     return undefined;
+  }
+
+  /**
+   * The answer of a provider, for at most `PROVIDER_TIMEOUT_MS`: the loads of the ring wait for
+   * each other, so one call that never ends would hold the start and every later refresh.
+   * @throws {MasterKeyUnavailableError} `reason: 'timeout'` when it took longer.
+   */
+  private async _within<T>(
+    provider: MasterKeyProvider,
+    operation: 'wrap' | 'unwrap',
+    asking: Promise<T>,
+  ): Promise<T> {
+    if (await timeLimits.outlasts(asking, PROVIDER_TIMEOUT_MS)) {
+      throw new MasterKeyUnavailableError({
+        provider: provider.name,
+        operation,
+        reason: 'timeout',
+        timeoutMs: PROVIDER_TIMEOUT_MS,
+      });
+    }
+    return asking;
   }
 
   /** Keeps what a remote provider wrapped or unwrapped, so the next load does not ask again. */
@@ -644,10 +687,10 @@ class KeyRingImpl implements KeyRing {
       return undefined;
     }
     try {
-      const sealed = await provider.wrap(
-        key.material,
-        this._binding(key.info, true),
-        key.info.masterId,
+      const sealed = await this._within(
+        provider,
+        'wrap',
+        provider.wrap(key.material, this._binding(key.info, true), key.info.masterId),
       );
       this._remember(provider, key.info, sealed, key.material, true);
       return sealed;
@@ -779,7 +822,13 @@ class KeyRingImpl implements KeyRing {
     const active = live.filter((k) => k.activatesAt <= now && k.expiresAt > now);
     const pending = live.filter((k) => k.activatesAt > now);
     if (active.length === 0) {
-      return pending.length === 0 ? 'now' : undefined;
+      // The next key may wait for its activation while an expired one still protects in its grace.
+      // Without one (the default was revoked meanwhile) nothing protects until then.
+      const { renewBeforeMs } = this._settings();
+      const isCovered = live.some(
+        (k) => k.activatesAt <= now && now - k.expiresAt <= renewBeforeMs,
+      );
+      return pending.length > 0 && isCovered ? undefined : 'now';
     }
     const latest = Math.max(...live.map((k) => k.expiresAt));
     return latest - now <= this._settings().renewBeforeMs ? 'later' : undefined;
@@ -799,7 +848,11 @@ class KeyRingImpl implements KeyRing {
     };
     const material = protectCrypto.newKey();
     // The binding has no master id: the provider says which key wrapped only when it answers.
-    const wrapped = await provider.wrap(material, this._binding(times, false));
+    const wrapped = await this._within(
+      provider,
+      'wrap',
+      provider.wrap(material, this._binding(times, false)),
+    );
     const info: ProtectionKeyInfo = { ...times, masterId: wrapped.masterId };
     if (!(await store.insert({ ...info, wrapped: wrapped.wrapped }))) {
       return undefined;
