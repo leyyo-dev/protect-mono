@@ -7,6 +7,7 @@ import type { ProtectionKeyInfo, ProtectionKeyStore, StoredProtectionKey } from 
 import type { MasterKeyProvider, WrappedDataKey } from './master-key-provider.ts';
 import { masterKeys } from './master-keys.ts';
 import { ProtectSettings } from './protect.settings.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** How often the error of a key expired past its grace is logged. */
 const EXPIRED_LOG_MS = 3_600_000;
@@ -16,7 +17,7 @@ const EXPIRED_LOG_MS = 3_600_000;
  */
 const PROVIDER_TIMEOUT_MS = 30_000;
 
-const log = logger.named('leyyo.protect.KeyRing');
+const log = logger.named(FQN.of('KeyRing'));
 
 /** The tries of a refresh to make a key when other pods make theirs at the same time. */
 const CREATE_TRIES = 3;

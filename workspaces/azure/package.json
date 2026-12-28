@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-azure",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Azure Key Vault as the master key provider of @leyyo/protect: the data keys of the key ring are wrapped by an RSA key of the vault and signed with their binding",
   "keywords": [
     "leyyo",
@@ -61,11 +61,11 @@
     "@azure/keyvault-keys": "^4.11.0"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/protect": "^2.0.31"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/protect": "*"
   }
 }

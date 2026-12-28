@@ -1,5 +1,5 @@
 import { Field, Settings } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * How the key ring rotates and refreshes; the defaults are those of the ASP.NET Core Data
@@ -8,7 +8,7 @@ import { FQN } from './namespace.ts';
  * `{ "leyyo.protect.ProtectSettings": { "keyLifetimeMs": 2592000000 } }`. The key ring checks them
  * together when it loads (`leyyo.protect.invalid-settings`).
  */
-@Settings(FQN.of('ProtectSettings'))
+@Settings(FQN)
 export class ProtectSettings {
   /** How long a key protects new payloads, from its activation, in milliseconds; 90 days. */
   @Field('leyyo.core.Integer')

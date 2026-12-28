@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { EntityKeyStoreHost } from './entity-key-store.ts';
 export { ProtectEntity, type ProtectEntityOptions } from './protect-entity.ts';

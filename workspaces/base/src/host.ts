@@ -1,8 +1,9 @@
 import { Injectable, logger, OnBootstrap, OnDrain, OnReady, settings, tasks } from '@leyyo/core';
 import { keyRing } from './key-ring.ts';
 import { ProtectSettings } from './protect.settings.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.protect.ProtectionHost');
+const log = logger.named(FQN.of('ProtectionHost'));
 
 /** The refresh loop: a refresh every `ProtectSettings.refreshMs`. */
 class RingRefresher {

@@ -28,6 +28,7 @@ import {
   type StoredProtectionKey,
 } from '@leyyo/protect';
 import { ProtectionKey, type ProtectionKeyRecord } from './protection-key.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Records read per page when the ring is loaded. */
 const PAGE = 100;
@@ -36,7 +37,7 @@ const SCHEMA_TIMEOUT_MS = 600_000;
 /** The record store of the keys when the setup names none. */
 const DEFAULT_STORE = 'main';
 
-const log = logger.named('leyyo.protect.entity.EntityKeyStoreHost');
+const log = logger.named(FQN.of('EntityKeyStoreHost'));
 
 /** Where the keys are kept; `ProtectEntity` makes the store from its options. */
 export interface EntityKeyStoreOptions {

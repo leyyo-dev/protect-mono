@@ -1,11 +1,11 @@
 import { Config, Field } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The exception that lets a memory key store run outside `development` and `test`
  * (`PROTECT_MEMORY_*`).
  */
-@Config(FQN.of('ProtectMemoryConfig'), { prefix: 'PROTECT_MEMORY', onDemand: true })
+@Config(FQN, { prefix: 'PROTECT_MEMORY', onDemand: true })
 export class ProtectMemoryConfig {
   /**
    * `PROTECT_MEMORY_REASON`: why a memory key store is fine in this environment (a demo, a preview

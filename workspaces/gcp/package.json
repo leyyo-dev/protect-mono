@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-gcp",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Google Cloud KMS as the master key provider of @leyyo/protect: the data keys of the key ring are wrapped and unwrapped by a Cloud KMS key, bound by the additional authenticated data",
   "keywords": [
     "leyyo",
@@ -61,11 +61,11 @@
     "@google-cloud/kms": "^6.5.1"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/protect": "^2.0.31"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/protect": "*"
   }
 }

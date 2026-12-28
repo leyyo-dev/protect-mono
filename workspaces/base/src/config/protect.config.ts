@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The master keys of data protection (`PROTECT_MASTER_KEYS`): they encrypt the data keys of the key
@@ -9,7 +9,7 @@ import { FQN } from '../namespace.ts';
  * one in front, calling `keyRing.rewrap()` once, and removing the old one after that. Built on its
  * first read (`onDemand`), so only an application that protects something is asked for it.
  */
-@Config(FQN.of('ProtectConfig'), { prefix: 'PROTECT', onDemand: true })
+@Config(FQN, { prefix: 'PROTECT', onDemand: true })
 export class ProtectConfig {
   /**
    * The master keys, base64 of 32 bytes each, newest first. Empty only when a master key provider

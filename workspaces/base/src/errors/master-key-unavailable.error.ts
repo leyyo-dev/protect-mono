@@ -1,5 +1,5 @@
 import { DeveloperError, ErrorDef, ServiceUnavailableError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** What a `MasterKeyUnavailableError` is about. */
 export interface MasterKeyUse {

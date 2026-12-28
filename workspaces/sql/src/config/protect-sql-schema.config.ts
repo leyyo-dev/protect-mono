@@ -1,8 +1,8 @@
 import { Config, Field } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Whether the table of the keys is made when the application starts (`PROTECT_SQL_SCHEMA_*`). */
-@Config(FQN.of('ProtectSqlSchemaConfig'), { prefix: 'PROTECT_SQL_SCHEMA', onDemand: true })
+@Config(FQN, { prefix: 'PROTECT_SQL_SCHEMA', onDemand: true })
 export class ProtectSqlSchemaConfig {
   /**
    * `PROTECT_SQL_SCHEMA_ON_START`: makes the table of the keys at the start, for this package

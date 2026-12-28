@@ -1,5 +1,5 @@
 import { ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { ProtectionKeyRevokedError } from './protection-key-revoked.error.ts';
 
 /**

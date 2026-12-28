@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { ProtectMemoryConfig } from './config/protect-memory.config.ts';
 export { ProtectConfig } from './config/protect.config.ts';

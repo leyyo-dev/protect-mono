@@ -17,6 +17,7 @@ import { dataProtection, ProtectionHost, type ProtectionKeyStore } from '@leyyo/
 import { SqlHost, sqls } from '@leyyo/sql';
 import { ProtectSqlSchemaConfig } from './config/protect-sql-schema.config.ts';
 import { PROTECT_SQL_TABLE, SqlKeyStore } from './sql-key-store.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Where data protection keeps its keys on `@leyyo/sql`. */
 export interface ProtectSqlOptions {
@@ -31,7 +32,7 @@ const stores: SqlKeyStore[] = [];
 /** Tells the host of a key store attached after its hook (`createAttachWatch` of `@leyyo/core`). */
 const watch = createAttachWatch<SqlKeyStore>();
 
-const log = logger.named('leyyo.protect.sql.SqlKeyStoreHost');
+const log = logger.named(FQN.of('SqlKeyStoreHost'));
 
 /**
  * The setup of the key store of data protection on a connection of `@leyyo/sql`:
