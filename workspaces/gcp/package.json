@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-gcp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Google Cloud KMS as the master key provider of @leyyo/protect: the data keys of the key ring are wrapped and unwrapped by a Cloud KMS key, bound by the additional authenticated data",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -61,11 +61,11 @@
     "@google-cloud/kms": "^6.5.1"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "^2.0.31"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "*"
   }
 }

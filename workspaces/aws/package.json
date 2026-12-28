@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-aws",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "AWS KMS as the master key provider of @leyyo/protect: the data keys of the key ring are wrapped and unwrapped by a KMS key, bound by the encryption context",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -61,11 +61,11 @@
     "@aws-sdk/client-kms": "^3.1196.0"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "^2.0.31"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "*"
   }
 }

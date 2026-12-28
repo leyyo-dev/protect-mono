@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/protect-sql",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Key store of @leyyo/protect on @leyyo/sql: the keys of the data protection ring as rows of one table, on PostgreSQL, MySQL, SQLite, SQL Server or Oracle",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -57,18 +57,18 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "^2.0.0",
-    "@leyyo/sql": "^2.0.48"
+    "@leyyo/sql": "^2.0.62"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/protect": "*",
-    "@leyyo/sql": "^2.0.48",
-    "@leyyo/sql-mssql": "^2.0.31",
-    "@leyyo/sql-mysql": "^2.0.30",
-    "@leyyo/sql-oracle": "^2.0.33",
-    "@leyyo/sql-postgres": "^2.0.35",
-    "@leyyo/sql-sqlite": "^2.0.31"
+    "@leyyo/sql": "^2.0.62",
+    "@leyyo/sql-mssql": "^2.0.39",
+    "@leyyo/sql-mysql": "^2.0.38",
+    "@leyyo/sql-oracle": "^2.0.42",
+    "@leyyo/sql-postgres": "^2.0.44",
+    "@leyyo/sql-sqlite": "^2.0.40"
   }
 }
