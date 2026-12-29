@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Purpose-specific components for protecting application data and tokens._
+
 🟩 leyyo
 🟩 monorepo
 
