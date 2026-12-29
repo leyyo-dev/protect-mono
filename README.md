@@ -38,15 +38,15 @@ todo [49]. Each workspace versions on its own.
 The design is in [`docs/design.md`](docs/design.md), the later work in
 `docs/todo.md` of leyyo/common-mono, the stories in [`docs/use-cases.md`](docs/use-cases.md).
 
-| Workspace | Folder              | Package                 | What it is                                                             |
-| --------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
-| base      | `workspaces/base`   | `@leyyo/protect`        | protectors, the key ring and its rotation, the host (`x-be-component`) |
-| entity    | `workspaces/entity` | `@leyyo/protect-entity` | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
-| sql       | `workspaces/sql`    | `@leyyo/protect-sql`    | the key store on a connection of `@leyyo/sql` (`x-be-component`)       |
-| aws       | `workspaces/aws`    | `@leyyo/protect-aws`    | the master keys in AWS KMS (`x-be-component`)                          |
-| azure     | `workspaces/azure`  | `@leyyo/protect-azure`  | the master keys in Azure Key Vault (`x-be-component`)                  |
-| gcp       | `workspaces/gcp`    | `@leyyo/protect-gcp`    | the master keys in Google Cloud KMS (`x-be-component`)                 |
-| vault     | `workspaces/vault`  | `@leyyo/protect-vault`  | the master keys in Vault Transit or OpenBao (`x-be-component`)         |
+| Workspace                                                                       | Package                                                                        | What it is                                                             |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [base](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/base)     | [`@leyyo/protect`](https://www.npmjs.com/package/@leyyo/protect)               | protectors, the key ring and its rotation, the host (`x-be-component`) |
+| [entity](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/entity) | [`@leyyo/protect-entity`](https://www.npmjs.com/package/@leyyo/protect-entity) | the key store on a record store of `@leyyo/entity` (`x-be-component`)  |
+| [sql](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/sql)       | [`@leyyo/protect-sql`](https://www.npmjs.com/package/@leyyo/protect-sql)       | the key store on a connection of `@leyyo/sql` (`x-be-component`)       |
+| [aws](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/aws)       | [`@leyyo/protect-aws`](https://www.npmjs.com/package/@leyyo/protect-aws)       | the master keys in AWS KMS (`x-be-component`)                          |
+| [azure](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/azure)   | [`@leyyo/protect-azure`](https://www.npmjs.com/package/@leyyo/protect-azure)   | the master keys in Azure Key Vault (`x-be-component`)                  |
+| [gcp](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/gcp)       | [`@leyyo/protect-gcp`](https://www.npmjs.com/package/@leyyo/protect-gcp)       | the master keys in Google Cloud KMS (`x-be-component`)                 |
+| [vault](https://github.com/leyyo-dev/protect-mono/tree/main/workspaces/vault)   | [`@leyyo/protect-vault`](https://www.npmjs.com/package/@leyyo/protect-vault)   | the master keys in Vault Transit or OpenBao (`x-be-component`)         |
 
 The master keys come from the secrets (`PROTECT_MASTER_KEYS`) or live in a key management service
 (`masterKeys.use(new AwsMasterKeyProvider({ client, key }))`): the four drivers are verified on
