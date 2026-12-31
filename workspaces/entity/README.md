@@ -54,7 +54,7 @@ npm i @leyyo/protect-entity @leyyo/protect @leyyo/entity @leyyo/core
 ```ts
 import { ProtectEntity } from '@leyyo/protect-entity';
 
-ProtectEntity.create().configure({ store: 'main' }).attach(); // collection protection_keys
+ProtectEntity.create().configure({ store: 'main' }).attach(); // collection leyyo_entity_protection_keys
 // or, instead: the record store 'secure', the collection 'keys'
 // ProtectEntity.create().configure({ store: 'secure', collection: 'keys' }).attach();
 ```

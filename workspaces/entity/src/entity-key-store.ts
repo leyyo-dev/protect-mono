@@ -43,7 +43,7 @@ const log = logger.named(FQN.of('EntityKeyStoreHost'));
 export interface EntityKeyStoreOptions {
   /** The record store, by name; `main` when missing. */
   readonly store?: string;
-  /** The collection of the keys; `protection_keys` when missing. */
+  /** The collection of the keys; `leyyo_entity_protection_keys` when missing. */
   readonly collection?: string;
 }
 
@@ -52,7 +52,7 @@ class ProtectionKeyRepo extends Repo<ProtectionKeyRecord> {
   constructor(options: EntityKeyStoreOptions) {
     super(ProtectionKey, {
       ...(options.store === undefined ? {} : { store: options.store }),
-      collection: options.collection ?? 'protection_keys',
+      collection: options.collection ?? 'leyyo_entity_protection_keys',
       // The ring gives the ids: the next number, so two pods making a key at once collide.
       ids: 'given',
       leyyoOwned: true,
@@ -187,7 +187,7 @@ export const entityKeyStoreWatch = createAttachWatch<EntityKeyStore>();
  * Orders the bootstrap: the record stores open (`RecordStoreHost`) and the entity schema is made
  * (`EntitySchemaHost`: at start when `ENTITY_SCHEMA_ON_START` says so, and in a run of
  * `leyyo run entity.schema` or `core.schema`) before the key ring is loaded from them
- * (`ProtectionHost`), so the deploy step makes `protection_keys` on an empty schema. A key store
+ * (`ProtectionHost`), so the deploy step makes `leyyo_entity_protection_keys` on an empty schema. A key store
  * attached after `order` ran (inside a bootstrap hook that runs after it, or while the application
  * runs) gets its collection as it is attached, where the start or the task makes the schema. Joins
  * the application when the package is imported. Never call it yourself.

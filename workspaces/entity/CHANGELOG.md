@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.19 (2027-01-01)
+
+The collection of the keys is leyyo_entity_protection_keys
+
 ## 2.0.18 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

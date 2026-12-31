@@ -111,7 +111,7 @@ attached after the start could not be prepared`) and never thrown into the calle
   before (`leyyo.protect.name-taken`) (protect-t141 to protect-t143).
 - **An entity key store attached after `EntityKeyStoreHost.order`** (record-39, 2026-12-24; decided
   by proposal (2026-12-24)). The hook only ordered the bootstrap, so `ProtectEntity...attach()`
-  inside a bootstrap hook that runs after it left `protection_keys` unmade while the ring loaded:
+  inside a bootstrap hook that runs after it left `leyyo_entity_protection_keys` unmade while the ring loaded:
   the late pass of `EntitySchemaHost` comes at `ready`, after `ProtectionHost.load`, and an
   `@leyyo/entity` before 2.0.135 has none. Attached while the application runs, it never got its
   collection. Now the host watches the attaches like `SqlKeyStoreHost` and takes the step of

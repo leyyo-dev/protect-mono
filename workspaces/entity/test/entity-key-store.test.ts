@@ -45,7 +45,7 @@ describe('the entity key store', () => {
     const store = ProtectEntity.create().configure({ store: 'main' }).attach();
     await keyRing.refresh();
     await keyRing.create();
-    const raw = [...memory.docs('protection_keys').values()].map((d) => d.value);
+    const raw = [...memory.docs('leyyo_entity_protection_keys').values()].map((d) => d.value);
     const records = raw.filter((r) => typeof r['wrapped'] === 'string');
     assert.equal(records.length, 2);
     assert.equal(typeof records[0]?.['madeAt'], 'string');
@@ -155,20 +155,22 @@ describe('the entity key store', () => {
     }
   });
 
-  test('[protect-t64] the setup makes the repository of the keys, so the schema plans protection_keys before the ring loads', () => {
+  test('[protect-t64] the setup makes the repository of the keys, so the schema plans leyyo_entity_protection_keys before the ring loads', () => {
     MemoryRecordStore.create().attach();
     ProtectEntity.create().configure({ store: 'main' }).attach();
     const plan = entitySchema.plan();
-    assert.ok(plan.some((c) => c.store === 'main' && c.collection === 'protection_keys'));
+    assert.ok(
+      plan.some((c) => c.store === 'main' && c.collection === 'leyyo_entity_protection_keys'),
+    );
   });
 
-  test('[protect-t65] a run of entity.schema makes protection_keys before ProtectionHost loads the ring', async () => {
+  test('[protect-t65] a run of entity.schema makes leyyo_entity_protection_keys before ProtectionHost loads the ring', async () => {
     const memory = MemoryRecordStore.create().attach();
     ProtectEntity.create().configure({ store: 'main' }).attach();
     const made: boolean[] = [];
     const refresh = keyRing.refresh.bind(keyRing);
     vi.spyOn(keyRing, 'refresh').mockImplementation(() => {
-      made.push(memory.native.has('protection_keys'));
+      made.push(memory.native.has('leyyo_entity_protection_keys'));
       return refresh();
     });
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -191,7 +193,7 @@ describe('the entity key store', () => {
     await keyRing.create();
     assert.equal(keyRing.keys.length, 2);
     assert.equal(cookie.unprotect(old), 'session-7');
-    assert.equal(memory.docs('protection_keys').size, 2);
+    assert.equal(memory.docs('leyyo_entity_protection_keys').size, 2);
   });
 
   test('[protect-t62] the setup is configured once, before it attaches, and a name is attached once', () => {

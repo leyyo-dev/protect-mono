@@ -60,9 +60,9 @@ describe('entity key stores attached after the host ordered the bootstrap (recor
       };
       // What reached the store, in its order: every collection object shares one prototype.
       const calls: string[] = [];
-      const shared = Object.getPrototypeOf(memory.collection('protection_keys')) as ReturnType<
-        typeof memory.collection
-      >;
+      const shared = Object.getPrototypeOf(
+        memory.collection('leyyo_entity_protection_keys'),
+      ) as ReturnType<typeof memory.collection>;
       for (const member of ['ensureCollection', 'find'] as const) {
         const real = Reflect.get(shared, member) as (...args: unknown[]) => Promise<never>;
         vi.spyOn(shared, member).mockImplementation(function (this: unknown, ...args: unknown[]) {
@@ -105,7 +105,7 @@ describe('entity key stores attached after the host ordered the bootstrap (recor
       });
       const store = ProtectEntity.create('audit').configure({ store: 'main' }).attach();
       const reading = store.list().then((keys) => {
-        assert.equal(memory.native.has('protection_keys'), true);
+        assert.equal(memory.native.has('leyyo_entity_protection_keys'), true);
         return keys;
       });
       await testTool.until(() => spy.mock.calls.length === 1);
